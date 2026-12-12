@@ -73,3 +73,20 @@ No proprietary binaries (camera blobs, ims.apk, Qualcomm jars/libs, Samsung or X
 They are downloaded from their public LineageOS / TheMuppets sources by `scripts/fetch-blobs.sh`.
 
 Credits: One UI port by @dizaxyz · LineageOS and TheMuppets for the miatoll blobs · OrangeFox Recovery.
+
+## Performance
+
+`odm/etc/perf.sh`, run at boot by `odm/etc/init/perf.rc` and applied twice because vendor scripts reset some values
+(disable with `setprop persist.perf.off 1`):
+
+- `db.log.slow_query_threshold=100000`: on this build, `-1` logs **every** SQLite query of every app (~800 lines/s).
+- Verbose/debug log tags from the ROM's build.prop set to W; kernel printk errors only; global `persist.log.tag W`.
+- `vm.watermark_scale_factor` 1 → 150: the ROM leaves a ~3 MB gap between the low and high watermarks, so kswapd
+  spun at ~97% CPU and apps stalled in direct reclaim. With 150 it sits at 0%.
+- `vm.swappiness` 160 → 100, `vfs_cache_pressure` 60, `bpf_jit_kallsyms` 0.
+- System UI, Settings and the launcher compiled with `speed` (they ship as uncompiled `verify`).
+
+Notes: PSI (`/proc/pressure/memory`) is not reliable on this 4.14 kernel: it reads ~95% even when idle.
+The kernel has BPF JIT always on, and each app process start/exit JIT-allocates its seccomp filter. Heavy process
+churn (the boot storm after a soft reboot, a full `bg-dexopt-job` while gaming) can stall process starts long enough
+to trigger the system_server watchdog.

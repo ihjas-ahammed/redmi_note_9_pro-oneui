@@ -1,0 +1,10 @@
+# Low debug overhead + memory tuning. Disable: setprop persist.perf.off 1
+on property:sys.boot_completed=1
+    start perftune
+
+service perftune /system/bin/sh /odm/etc/perf.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled

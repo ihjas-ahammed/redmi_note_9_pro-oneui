@@ -17,3 +17,16 @@ settings put system aod_mode 0; settings put system aod_charging_mode 0; setting
 setprop persist.dbg.volte_avail_ovr 1
 content update --uri content://telephony/siminfo --bind volte_vt_enabled:i:1 --where "_id=1"
 # Qualcomm IMS is bound on every boot by /odm/etc/init/imsqc.rc (disable: setprop persist.imsqc.off 1)
+# Performance (persistent tuning lives in /odm/etc/perf.sh, run by /odm/etc/init/perf.rc)
+setprop persist.log.tag W          # global log level: warnings+ (revert: setprop persist.log.tag "")
+setprop persist.traced.enable 0    # perfetto daemon off
+settings put global window_animation_scale 0.5
+settings put global transition_animation_scale 0.5
+settings put global animator_duration_scale 0.5
+for p in com.wssyncmldm com.sec.android.soagent com.sec.android.easyMover com.sec.android.easyMover.Agent; do
+  pm disable-user --user 0 $p     # Samsung FOTA / Smart Switch: useless on a port, always running
+done
+for p in com.android.systemui com.android.settings com.sec.android.app.launcher; do
+  cmd package compile -m speed -f $p   # ship as "verify" (uncompiled) on this ROM
+done
+# Do NOT run "cmd package bg-dexopt-job" while using the phone: it plus a game caused system_server watchdog restarts.
