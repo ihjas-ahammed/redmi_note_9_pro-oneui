@@ -1,0 +1,7 @@
+blobs/
+out/
+*.img
+*.apk
+*.jar
+*.so
+*.keystore

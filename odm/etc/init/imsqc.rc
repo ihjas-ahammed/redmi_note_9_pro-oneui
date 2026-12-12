@@ -1,0 +1,10 @@
+# Bind Qualcomm IMS (org.codeaurora.ims) for VoLTE. Disable: setprop persist.imsqc.off 1
+on property:sys.boot_completed=1
+    start imsqc
+
+service imsqc /system/bin/sh /odm/etc/imsqc.sh
+    user root
+    group root radio
+    seclabel u:r:su:s0
+    oneshot
+    disabled
