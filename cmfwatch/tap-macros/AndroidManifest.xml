@@ -1,10 +1,18 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="4" android:versionName="3.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="15" android:versionName="4.8.1">
  <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
+ <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
  <queries>
+  <intent><action android:name="android.speech.RecognitionService"/></intent>
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+  <package android:name="com.whatsapp"/>
  </queries>
  <application android:label="Tap Macros" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
   <activity android:name=".Main" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
@@ -13,6 +21,13 @@
     <category android:name="android.intent.category.LAUNCHER"/>
    </intent-filter>
   </activity>
+  <activity android:name=".LinkStart" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="dev.local.macros.link" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"/>
+  <activity android:name=".MilesShare" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+  <provider android:name=".AudioShare" android:authorities="dev.local.macros.audio" android:exported="false" android:grantUriPermissions="true"/>
+  <service android:name="dev.local.watchrecorder.LocalLink" android:exported="true" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+   <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>
+  </service>
+  <service android:name=".MuteMonitor" android:exported="false" android:foregroundServiceType="microphone"/>
   <service android:name=".Floater" android:exported="false"/>
   <receiver android:name=".Notify" android:exported="false"/>
  </application>

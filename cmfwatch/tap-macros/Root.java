@@ -3,6 +3,7 @@ package dev.local.macros;
 import java.io.*;
 import java.nio.*;
 import java.util.*;
+import dev.local.macros.WatchScript.Action;
 
 /**
  * Root helper, run with: CLASSPATH=<apk> app_process /system/bin dev.local.macros.Root <cmd> ...
@@ -49,6 +50,12 @@ public final class Root {
     }
 
     /** `touch` this file to stop a running record/play (app_process does not run shutdown hooks on SIGTERM). */
+    static volatile File session;
+
+    static void endSession() {
+        if (session != null) session.delete();
+    }
+
     static final File STOP = new File("/data/local/tmp/macro.stop");
 
     static void stopWatcher(final Runnable onStop) {
@@ -77,12 +84,36 @@ public final class Root {
     static boolean saved;
     static String outFile;
 
-    static void record(String file) throws Exception {
+    // All injectors and recorders operate on the same touchscreen. A matching
+    // handoff joins its existing owner before trying to acquire this lock.
+    private static java.nio.channels.FileLock owner;
+    static void claim() throws IOException {
+        owner = new FileOutputStream(DIR + ".input.lock", true).getChannel().tryLock();
+        if (owner == null) throw new IOException("A macro is already running");
+    }
+
+    static void record(String file, boolean group) throws Exception {
+        claim();
         outFile = file;
         findDevices();
-        System.out.println("recording " + touchDev + ", stop with Volume Down or touch /data/local/tmp/macro.stop");
         reader(touchDev, false);
         for (String k : keyDevs) reader(k, true);
+        System.out.println("recording " + touchDev);
+        if (group) {
+            // Keep this take attached to the overlay. Discard input if its
+            // owner disappears. Only an explicit save or Volume Down commits.
+            File flag = new File(file + ".take");
+            int ticks = 0;
+            while (flag.exists()) {
+                if (flag.length() > 0) { save(false); return; }
+                if (ticks++ % 20 == 0) {
+                    System.out.println();
+                    if (System.out.checkError()) return;
+                }
+                Thread.sleep(100);
+            }
+            return;
+        }
         stopWatcher(() -> { save(false); System.exit(0); });
         Thread.sleep(Long.MAX_VALUE);
     }
@@ -123,7 +154,7 @@ public final class Root {
             for (long[] e : packets.get(i))
                 if (e[1] == EV_KEY && e[2] == BTN_TOUCH && e[3] == 1) { if (first < 0) first = i; last = i; }
         if (first < 0) { System.err.println("no touches recorded, nothing saved"); return; }
-        // Leading packets are the tail of the "Record" tap. A stop by SIGTERM (app button) ends with
+        // Leading packets are the tail of the "Record" tap. A stop by the app button ends with
         // the "Stop" tap, so drop the last contact; a Volume Down stop has no such tap.
         int end = byKey ? packets.size() : last;
         if (end <= first) { System.err.println("nothing to save"); return; }
@@ -164,24 +195,141 @@ public final class Root {
         Thread.sleep(1500);
     }
 
+    static double speed(Properties m) {
+        try {
+            double value = Double.parseDouble(m.getProperty("speed", "1"));
+            if (value >= 0.5 && value <= 3) return value;
+        } catch (NumberFormatException ignored) {}
+        return 1;
+    }
+
+    static String focusedPackage() throws Exception {
+        return parseFocus(sh("dumpsys window | grep -m1 mCurrentFocus"));
+    }
+
+    static String parseFocus(String focus) {
+        java.util.regex.Matcher match = java.util.regex.Pattern.compile(" ([A-Za-z0-9_.]+)/").matcher(focus);
+        return match.find() ? match.group(1) : "";
+    }
+
+    static void runScript(Properties m) throws Exception {
+        long started = android.os.SystemClock.elapsedRealtime();
+        Map<Action, String> names = new EnumMap<>(Action.class);
+        for (Action a : Action.values()) {
+            String name = WatchScript.recording(m, a);
+            if (name.isEmpty()) continue;
+            if (!name.matches("[A-Za-z0-9_-]+") || !new File(path(name)).isFile())
+                throw new IOException("Missing recording for " + a.label);
+            names.put(a, name);
+        }
+        if (names.isEmpty() && !"1".equals(m.getProperty(WatchScript.LINK_VOLUME))
+                && !"1".equals(m.getProperty(WatchAudio.MIC)))
+            throw new IOException("Assign a recording to this script first");
+        Properties start = names.containsKey(Action.START) ? meta(names.get(Action.START)) : new Properties();
+        String pkg = start.getProperty("pkg");
+        WatchScript script = new WatchScript(m);
+        try (WatchAudio audio = WatchAudio.start(pkg, started, null, "1".equals(m.getProperty(WatchAudio.MIC)), script)) {
+            boolean ready = false;
+            String target = pkg;
+            try {
+                if (pkg != null) openApp(pkg, start.getProperty("act"), !"0".equals(start.getProperty("fresh")));
+                if (names.containsKey(Action.START)) {
+                    if (pkg != null && !pkg.equals(focusedPackage())) throw new IOException("App did not open");
+                    play(names.get(Action.START), speed(start), false, null);
+                }
+                if (target == null) target = focusedPackage();
+                ready = true;
+                script.arm();
+                while (true) {
+                    Action action = script.take();
+                    android.util.Log.i("TapMacrosAudio", "Watch script event " + action);
+                    String name = names.get(action);
+                    if (name == null || target.isEmpty() || !target.equals(focusedPackage())) continue;
+                    boolean mute = action == Action.MUTE || action == Action.UNMUTE;
+                    if (mute) script.muteTap(true);
+                    try { play(name, speed(meta(name)), false, null); }
+                    finally { if (mute) script.muteTap(false); }
+                }
+            } catch (InterruptedException e) {
+                if (!script.ended()) throw new IOException(audio.failure() == null ? "Script stopped" : audio.failure());
+            } finally {
+                release();
+            }
+            // Only a watch disconnect can trigger End. Never tap over a real
+            // phone call, a lock screen or another app that has taken focus.
+            String end = names.get(Action.END);
+            if (ready && end != null && !target.isEmpty() && audio.cellularIdle()) {
+                Thread.sleep(250);
+                if (target.equals(focusedPackage()) && audio.cellularIdle())
+                    play(end, speed(meta(end)), false, null);
+                else System.out.println("Skipped End call because the app lost focus or phone is busy");
+            }
+        }
+    }
+
     /** run <name> [delaySeconds]: [delay], open the app, play at the saved speed, then optionally close the app. */
     static void run(String name, int delay, boolean deferSleep) throws Exception {
         Properties m = meta(name);
-        String pkg = m.getProperty("pkg"), act = m.getProperty("act");
-        double speed = 1.0;
-        try { speed = Double.parseDouble(m.getProperty("speed", "1")); } catch (NumberFormatException ignored) { }
         long t0 = System.currentTimeMillis();
-        if (deferSleep && Handoff.request(name).exists()) {
+        if (deferSleep && session == null && Handoff.request(name).exists()) {
             // A local run is waiting for this code. Do not repeat its gestures.
             try { Handoff.join(name); }
             catch (IOException e) { System.out.println("Watch audio: " + e.getMessage()); }
             return;
         }
-        stopWatcher(() -> { release(); System.out.println("stopped"); Runtime.getRuntime().halt(0); });
+        claim();
+        int slot = WatchScript.playbackSlot(m);
+        if (slot >= 0) {
+            if (!deferSleep || session != null) throw new IOException("Dial from the watch");
+            WatchAudio.launch(true, false, slot);
+            System.out.println("Watch playback · 45" + slot);
+            return;
+        }
+        boolean script = WatchScript.isScript(m);
+        boolean mic = "1".equals(m.getProperty(WatchAudio.MIC));
+        if (deferSleep && session == null && (script || (mic && "1".equals(m.getProperty(WatchAudio.OPTION))))) {
+            boolean recorder = "1".equals(m.getProperty(WatchScript.RECORDER));
+            boolean monitorMute = script && mic && (m.containsKey(Action.MUTE.key) || m.containsKey(Action.UNMUTE.key));
+            if (!name.matches("[A-Za-z0-9_-]+")) throw new IOException("Invalid macro name");
+            String token = WatchAudio.launch(recorder, monitorMute, -1, Miles.enabled(m), Miles.voice(m));
+            if (!recorder) {
+                // The redirection must finish for the watch to enable its controls.
+                // Let an independent helper own the same session after cancellation.
+                owner.release();
+                sh("CLASSPATH=$(pm path dev.local.macros | cut -d: -f2) setsid nohup app_process /system/bin "
+                        + "dev.local.macros.Root linked " + name + " " + token
+                        + " >/data/local/tmp/tm-linked.log 2>&1 </dev/null & sleep 0.25");
+            }
+            System.out.println("Watch connected");
+            return;
+        }
+        if (Miles.enabled(m)) {
+            if (!deferSleep || session == null) throw new IOException("Dial from the watch");
+            Miles.run(m);
+            return;
+        }
+        stopWatcher(() -> { release(); endSession(); System.out.println("stopped"); Runtime.getRuntime().halt(0); });
+        try (TouchGuard block = "1".equals(m.getProperty(TouchGuard.OPTION)) ? new TouchGuard() : null) {
+            guard = block;
+            replay(name, delay, deferSleep, m, t0);
+        }
+    }
+
+    private static void replay(String name, int delay, boolean deferSleep, Properties m, long t0) throws Exception {
+        String pkg = m.getProperty("pkg"), act = m.getProperty("act");
+        double speed = speed(m);
+        if (WatchScript.isScript(m)) {
+            if (!deferSleep) throw new IOException("Dial the script from the watch");
+            try { runScript(m); }
+            catch (Exception e) { System.out.println("Watch script stopped: " + e.getMessage()); }
+            finally { release(); }
+            return;
+        }
         boolean watchRun = deferSleep && "1".equals(m.getProperty(WatchAudio.OPTION));
+        boolean mic = "1".equals(m.getProperty(WatchAudio.MIC));
         boolean canSwitch = !deferSleep && !m.getProperty("number", "").isEmpty();
-        try (Handoff handoff = canSwitch ? new Handoff(name, pkg) : null;
-             WatchAudio audio = watchRun ? WatchAudio.start(pkg, android.os.SystemClock.elapsedRealtime(), null) : null) {
+        try (Handoff handoff = canSwitch ? new Handoff(name, pkg, mic) : null;
+             WatchAudio audio = watchRun ? WatchAudio.start(pkg, android.os.SystemClock.elapsedRealtime(), null, mic, null) : null) {
             if (delay > 0) Thread.sleep(delay * 1000L);
             if (pkg != null) openApp(pkg, act, !"0".equals(m.getProperty("fresh", "1")));
             play(name, speed, false, handoff);
@@ -195,7 +343,7 @@ public final class Root {
             }
             boolean sleep = "1".equals(m.getProperty("screenoff", "0"));
             if (switched) handoff.finish(sleep);
-            else if (sleep && deferSleep) System.out.println("screenoff-pending");
+            else if (sleep && deferSleep && session == null) System.out.println("screenoff-pending");
             else if (sleep) {
                 Thread.sleep(500);
                 sh("input keyevent KEYCODE_SLEEP");
@@ -210,10 +358,11 @@ public final class Root {
     }
 
     // ---------------------------------------------------------------- play
+    static TouchGuard guard;
     static volatile boolean down;
     static FileOutputStream touch;
 
-    static void play(String name, double speed) throws Exception { play(name, speed, true, null); }
+    static void play(String name, double speed) throws Exception { claim(); play(name, speed, true, null); }
 
     static void play(String name, double speed, boolean watch, Handoff handoff) throws Exception {
         List<long[]> ev = new ArrayList<>();
@@ -222,12 +371,15 @@ public final class Root {
             int n = in.readInt();
             for (int i = 0; i < n; i++) ev.add(new long[]{in.readLong(), in.readShort(), in.readShort(), in.readInt()});
         }
-        findDevices();
-        touch = new FileOutputStream(touchDev);
+        if (touch == null && guard == null) {
+            findDevices();
+            touch = new FileOutputStream(touchDev);
+        }
         if (watch) stopWatcher(() -> { release(); System.out.println("stopped"); Runtime.getRuntime().halt(0); });
         long start = System.nanoTime();
         int i = 0;
         while (i < ev.size()) {
+            if (Thread.interrupted()) throw new InterruptedException();
             int j = i;
             while (j < ev.size() && !(ev.get(j)[1] == EV_SYN && ev.get(j)[2] == 0)) j++;
             if (j < ev.size()) j++;                      // include the SYN_REPORT
@@ -241,6 +393,11 @@ public final class Root {
                     start += pause;
                 } else if (w > 2_000_000) Thread.sleep(w / 1_000_000 - 1);
                 else Thread.onSpinWait();
+            }
+            if (guard != null) {
+                guard.packet(ev, i, j);
+                i = j;
+                continue;
             }
             ByteBuffer bb = ByteBuffer.allocate((j - i) * 24).order(ByteOrder.LITTLE_ENDIAN);
             for (int k = i; k < j; k++) {
@@ -256,19 +413,30 @@ public final class Root {
 
     /** Lifts the finger if playback is stopped while it is down. */
     static void release() {
+        if (guard != null) { guard.cancel(); return; }
         if (!down || touch == null) return;
         try {
             int[][] r = {{EV_ABS, ABS_MT_TRACKING_ID, -1}, {EV_KEY, BTN_TOUCH, 0}, {EV_SYN, 0, 0}};
             ByteBuffer bb = ByteBuffer.allocate(72).order(ByteOrder.LITTLE_ENDIAN);
             for (int[] e : r) bb.putLong(0).putLong(0).putShort((short) e[0]).putShort((short) e[1]).putInt(e[2]);
             touch.write(bb.array());
+            down = false;
         } catch (IOException ignored) { }
     }
 
     public static void main(String[] a) throws Exception {
-        if (a.length >= 2 && a[0].equals("record")) record(a[1]);
-        else if (a.length >= 2 && a[0].equals("run")) {
-            run(a[1], a.length > 2 ? Integer.parseInt(a[2]) : 0, a.length > 3 && a[3].equals("defer"));
+        if (a.length >= 2 && (a[0].equals("record") || a[0].equals("take"))) record(a[1], a[0].equals("take"));
+        else if (a.length >= 2 && (a[0].equals("run") || a[0].equals("linked"))) {
+            try (ReplayPower power = new ReplayPower()) {
+                if (a[0].equals("linked")) {
+                    session = ProfileReset.flag(a[2]);
+                    if (!session.exists()) throw new IOException("Watch link closed");
+                    try { run(a[1], 0, true); }
+                    finally { endSession(); }
+                } else run(a[1], a.length > 2 ? Integer.parseInt(a[2]) : 0, a.length > 3 && a[3].equals("defer"));
+            } catch (Exception e) {
+                System.out.println("Macro stopped: " + e.getMessage());
+            }
             // Watch audio initializes Android services with their own threads.
             System.out.flush();
             System.exit(0);

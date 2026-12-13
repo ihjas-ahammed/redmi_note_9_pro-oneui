@@ -16,6 +16,9 @@ final class AdbShell {
         o.write(h.array()); o.write(d); o.flush();
     }
     static String run(String command) throws IOException{
+        return run(command, null);
+    }
+    static String run(String command, Runnable onRecording) throws IOException{
         try(Socket s=new Socket()){
             s.connect(new InetSocketAddress("127.0.0.1",5555),3000);
             s.setSoTimeout(20000);
@@ -35,6 +38,10 @@ final class AdbShell {
                 }else if(cmd==A_WRTE){
                     out.append(new String(d,StandardCharsets.UTF_8));
                     send(o,A_OKAY,1,a0,new byte[0]);
+                    if(onRecording!=null && out.indexOf("recording /dev/input/")>=0){
+                        onRecording.run();
+                        onRecording=null;
+                    }
                 }else if(cmd==A_CLSE){
                     return out.toString().trim();
                 }else if(cmd!=A_OKAY){

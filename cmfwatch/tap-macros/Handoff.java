@@ -47,6 +47,7 @@ final class Handoff implements AutoCloseable {
     }
 
     private final String pkg;
+    private final boolean mic;
     private final File request;
     private final LocalServerSocket server;
     private final CountDownLatch connected = new CountDownLatch(1);
@@ -54,8 +55,9 @@ final class Handoff implements AutoCloseable {
     private long joinedAt;
     private WatchAudio audio;
 
-    Handoff(String name, String pkg) throws IOException {
+    Handoff(String name, String pkg, boolean mic) throws IOException {
         this.pkg = pkg;
+        this.mic = mic;
         request = request(name);
         server = new LocalServerSocket(address(name));
         Thread accept = new Thread(() -> {
@@ -81,7 +83,11 @@ final class Handoff implements AutoCloseable {
         if (audio != null || !request.exists()) return 0;
         long before = System.nanoTime();
         if (!connected.await(45, TimeUnit.SECONDS)) throw new IOException("Watch dial timed out");
-        audio = WatchAudio.start(pkg, joinedAt, peer.getOutputStream());
+        if (mic) {
+            Root.session = ProfileReset.flag(WatchAudio.launch(false, false, -1));
+            peer.getOutputStream().write(3); // release pending dial, keep local VoIP
+        }
+        audio = WatchAudio.start(pkg, joinedAt, mic ? null : peer.getOutputStream(), mic, null);
         request.delete();
         return System.nanoTime() - before;
     }
@@ -90,7 +96,7 @@ final class Handoff implements AutoCloseable {
         checkpoint();
         if (audio == null) return false;
         audio.awaitIdle();
-        return true;
+        return !mic;
     }
 
     void finish(boolean sleep) throws IOException {
@@ -99,6 +105,7 @@ final class Handoff implements AutoCloseable {
 
     @Override public void close() throws IOException {
         if (audio != null) audio.close();
+        if (mic) Root.endSession();
         server.close();
         if (peer != null) peer.close();
     }

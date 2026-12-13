@@ -29,6 +29,7 @@ public class Floater extends Service {
     WindowManager wm;
     WindowManager.LayoutParams layout;
     LinearLayout pill;
+    GroupRecorder group;
     TextView dot, label, stop, switchAudio;
     String mode, name, dialCode;
     boolean switching;
@@ -61,6 +62,11 @@ public class Floater extends Service {
 
     static File macroDir(Context c) { File d = new File(c.getFilesDir(), "macros"); d.mkdirs(); d.setExecutable(true, false); return d; }
 
+    static boolean taken(Context c, String name) {
+        File dir = macroDir(c);
+        return new File(dir, name + ".mac").exists() || new File(dir, name + ".meta").exists();
+    }
+
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -71,6 +77,12 @@ public class Floater extends Service {
         mode = i.getStringExtra("mode");
         name = i.getStringExtra("name");
         int count = i.getIntExtra("count", 3);
+        if (mode.equals("group")) {
+            build();
+            group = new GroupRecorder(this, i);
+            group.open();
+            return START_NOT_STICKY;
+        }
         if (!mode.equals("record")) {
             java.util.Properties meta = readMeta(this, name);
             dialCode = meta.getProperty("number", "");
@@ -129,11 +141,12 @@ public class Floater extends Service {
         layout = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                 PixelFormat.TRANSLUCENT);
         layout.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         layout.y = dp(36);
-        if (!mode.equals("record")) layout.setFitInsetsTypes(0);
+        if (mode.equals("play")) layout.setFitInsetsTypes(0);
         wm.addView(pill, layout);
     }
 
@@ -152,6 +165,17 @@ public class Floater extends Service {
         return p;
     }
 
+    static void openApp(String pkg, String act, boolean fresh) throws Exception {
+        // open the app like a user would, wait until it has focus, then let it finish drawing,
+        // so that recording and replay both start from the same settled screen
+        AdbShell.run((fresh ? "am force-stop " + pkg + "; " : "") + "am start -n " + pkg + "/" + act);
+        for (int i = 0; i < 40; i++) {
+            if (AdbShell.run("dumpsys window | grep -m1 mCurrentFocus").contains(pkg)) break;
+            Thread.sleep(300);
+        }
+        Thread.sleep(1500);
+    }
+
     void begin() {
         final boolean rec = mode.equals("record");
         final File f = new File(macroDir(this), name + ".mac");
@@ -168,14 +192,7 @@ public class Floater extends Service {
                         f, height, dp(36), dp(60), dp(96), dp(24));
                 AdbShell.run("rm -f /data/local/tmp/macro.stop");
                 if (pkg != null && rec) {
-                    // open the app like a user would, wait until it has focus, then let it finish drawing,
-                    // so that recording and replay both start from the same settled screen
-                    AdbShell.run((fresh ? "am force-stop " + pkg + "; " : "") + "am start -n " + pkg + "/" + act);
-                    for (int i = 0; i < 40 && !stopping; i++) {
-                        if (AdbShell.run("dumpsys window | grep -m1 mCurrentFocus").contains(pkg)) break;
-                        Thread.sleep(300);
-                    }
-                    Thread.sleep(1500);
+                    openApp(pkg, act, fresh);
                 }
                 if (stopping) return;
                 ui.post(() -> {
@@ -245,11 +262,20 @@ public class Floater extends Service {
         }
         if (stopping && !active) msg = "Cancelled";
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        dismiss();
+    }
+
+    void dismiss() {
         try { wm.removeView(pill); } catch (Exception ignored) { }
         running = false;
         active = false;
         stopSelf();
     }
 
-    @Override public void onDestroy() { running = false; super.onDestroy(); }
+    @Override public void onDestroy() {
+        running = false;
+        if (group != null) group.close();
+        if (pill != null && pill.isAttachedToWindow()) wm.removeView(pill);
+        super.onDestroy();
+    }
 }

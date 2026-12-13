@@ -23,7 +23,8 @@ Two related projects live here:
 | `hotspot-bridge/` | **Call Toggles** app (`dev.local.hotspot`): dial codes from the watch toggle phone settings. |
 | `muse-bridge/` | **Muse Watch** app (`dev.local.musebridge`): routes the watch mic/call audio; `audio/` has the boot overlay and checks. |
 | `watch-autopair/` | Root helper + boot service that pairs the watch with no confirmation dialog (see below). |
-| `tap-macros/` | **Tap Macros** app: record raw touchscreen events as root and replay them (future watch remote). |
+| `tap-macros/` | **Tap Macros** app: record raw touchscreen events as root and replay them from the phone or watch. |
+| `watch-recorder/` | **Watch Recorder** records and plays voice clips over the CMF Calls profile. |
 | `debloat/` | Lists of Samsung packages disabled on the phone, with undo scripts. |
 | `kernel/` | Kernel investigation: running config, tooling (`repack_boot.py`, build scripts), patches, binary-patch helpers. |
 | `phone-fixes/` | Individual fixes with cause, fix and undo: `stagefright-fread/` (WhatsApp crash), `ssrm-warning/` (boot popup). |
@@ -50,6 +51,9 @@ was pushed and is awaiting a result.
 | `00` + keypad digits | Same, and the typed word becomes the first reply of that set. Keypad: 1=abcd 2=efg 3=hij 4=klm 5=nop 6=qrs 7=tuv 8=wxy 9=z; press a key n times for its nth letter, `0` ends a letter, `00` is a space. `00324404455` = "hello" |
 | `000` + code | A saved phrase (Tap Macros -> Saved phrases) becomes the first reply of the next set |
 | `00` | Next set of the watch's quick replies (10 sets of 10; wraps round). Reserved, cannot be a macro code |
+| `35` | Miles voice note when configured. Wait for Recording, speak, then hang up to send the audio clip to Miles on WhatsApp. |
+| `45` | Watch Recorder when configured. Mute pauses, unmute resumes and hang-up saves. |
+| `450`–`459` | Play the newest through tenth newest Watch Recorder clip when playback codes are enabled. |
 | any other 1-8 digits | A Tap Macros macro whose **dial code** (macro Settings) matches; the call is held until it finishes, then ended |
 
 Privileged toggles run as root through the phone's own adbd (loopback `127.0.0.1:5555`, `app_process`), because
@@ -82,6 +86,27 @@ stalls at the beginning. A mid-song pause ends the session.
 Verified on 2026-12-13 over 202 seconds of watch playback. Spotify resumed the second song
 at 164 seconds, and pausing it released the watch link. The full 24-hour timer is untested.
 
+**Screen-off dials** (`hotspot-bridge/Dark.java`). Samsung's in-call UI wakes the phone on every
+watch dial. If the screen was off when the dial arrives, Redirect sets manual minimum brightness
+first (it gets the call about 470 ms before the in-call wake, and the panel lights about 550 ms
+after that), then starts a root `app_process` daemon. After each wake the daemon powers only the
+panel off (`SurfaceControl.setDisplayPowerMode` via `DisplayControl`, the scrcpy method) while
+Android stays awake, so taps, accessibility and WhatsApp still work with nothing lit.
+
+* Codes that need no UI (`1`, `00`, `000…`, toggles): panel off, then straight back to sleep.
+  A re-wake within 2.5 s of its own sleep keeps it awake with the panel off instead (no fight).
+* Tap Macros codes: stays awake, panel off, until the code is released and no watch session
+  (`macro-*` flags, Watch Recorder sessions, `dev.local.macros.Root` helpers) is left, then sleeps.
+* Brightness (mode and level) is restored at the end. A real call aborts dark mode.
+* A user power press (sleep) or a user wake (reason other than application 2, wake key 6,
+  doze_stopped 19) ends it at once; pressing power once or twice always gives the screen back.
+  Hard limit 2 h. Log: `/data/local/tmp/dark.log`. Test without the watch:
+  `CLASSPATH=$(pm path dev.local.hotspot | cut -d: -f2) app_process /system/bin dev.local.hotspot.Dark probe`.
+
+Measured 13 Dec 2026: about 474 mA with the panel on vs 215–243 mA awake with the panel off.
+Dry runs (ui, noui, power-button exit) and a real watch dial (`start … ui`, `panel off`,
+`released`, `end: done`, brightness restored) passed.
+
 **Muse Watch** (`muse-bridge`): accessibility-service bridge that opens the watch as the communication device,
 and with `watch_mic_mode` only opens the mic route (no call, no recording by us). The generic Bluetooth SCO
 route is missing from the ROM's audio policy, so `audio/muse-audio.rc` bind-mounts a patched policy on boot.
@@ -110,7 +135,7 @@ Verified: pair as root, then a cold reboot re-paired by itself. Undo: rename `au
 
 ## Phone: Tap Macros (`tap-macros/`)
 
-Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 3.1 opens on
+Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 4.7 opens on
 **Macros**. Tap **+ New** to choose a starting app and record. Use **Stop & save** on the floating
 control to finish. The recorder drops the last contact so the Stop tap is excluded. Each card
 has playback and audio controls. Edit the dial code or delete a recording in **Settings**.
@@ -130,6 +155,164 @@ it at dial time. It never presses Play itself. After the last tap it allows up t
 for the first sound, or waits for 2.5 continuous seconds of inactivity after detecting audio.
 Only then do auto-close, call cancellation and deferred screen-off run. Continuous playback
 can hold the link until paused or until the Telecom deadline approaches.
+
+### Miles voice clip (4.8.1, default)
+
+Dial **35** from the CMF with the phone unlocked. When the phone shows
+**Miles · Recording 0:00**, speak, then hang up. `MilesAudio.java` (in `LinkStart`)
+records the CMF input during the self-managed local call, like Watch Recorder,
+and encodes Opus in Ogg with `MilesClip.java` (AAC/M4A fallback). After hang-up
+the helper (`Miles.run`) waits for `files/miles/<token>.ogg`, starts the
+non-exported `MilesShare` activity, which shares the clip to WhatsApp's
+`ExternalShareAlias` with the `jid` extra and a read grant from the non-exported
+`AudioShare` provider. The helper presses OK only on WhatsApp's exact
+**Share with Miles?** dialog, waits for the Miles chat, then returns Home. Miles
+replies to the audio. Clips stay in Tap Macros' private storage for a day.
+`milestext=1` in the macro meta restores the typed dictation below.
+
+Why not WhatsApp's own recorder: WhatsApp 2.26.48.78 shows "Can't record voice
+messages during a phone call." during the dial-35 session (the original dial is
+still pending in Telecom; `isInManagedCall` stayed true for 8 s+), and also during
+Muse Watch's voice-button mic route (no call at all). A root shell cannot grant
+WhatsApp read access to a MediaStore item, so the share must come from the app
+that owns the file.
+
+Verified 13 Dec 2026: two live calls at 20:54 and 20:55 logged `Voice clip`,
+`Confirmed share with Miles`, `Voice note sent, returned Home`.
+
+4.9 tried mute-to-send (250 ms of digital zeros ends a clip, recording in a
+foreground service). Pauses in speech also produced zeros, so one session sent
+clips 1 to 4 within 11 s. 4.8.1 restores one clip per call, sent on hang-up.
+
+### Miles Dictation (4.7, `milestext=1`)
+
+Check the **Miles Dictation** card and the Call Toggles redirection role before
+dialling **35** from the CMF. Unassigned numbers can place real calls.
+Leave the phone unlocked with no draft in Miles. Wait for **Miles · Listening**
+on the phone, speak in English, and hang up to **send the text automatically**.
+The screen shows a live preview while listening. Recognition errors can change
+what gets sent. The macro returns Home to let WhatsApp notify you of replies.
+It leaves WhatsApp running in the background.
+
+WhatsApp 2.26.48.78 refuses native voice recording during a call. Instead
+`LinkStart` and `Dictation.java` capture the CMF input during a self-managed
+call named Miles. The phone transcribes locally with the English Zipformer model.
+When the phone is online at startup, `GoogleSpeech.java` streams watch audio to
+the Google app as you speak. Google can process it online even if you later
+cancel. On hang-up the macro waits up to three seconds for the final Google
+transcript, then uses the local result if needed. Tap Macros keeps audio in
+memory. The session-specific transcript in private storage is deleted on
+handoff. Local timeouts and route loss do not trigger Send.
+
+`Miles.java` opens a single bot chat using the private `milesjid` value in
+`Miles_Dictation.meta` on the phone. Keep that file out of git. It checks the
+Miles header and empty English composer, inserts the text, verifies the draft
+and presses Send once. UI changes may stop the macro. See
+`/data/local/tmp/tm-linked.log` for the typing, Send and Home events.
+
+The first build downloads checksum-pinned Arm64 speech dependencies and a model
+into the ignored `build/speech` directory. The phone's Google app needed
+`pm enable --user 0 com.google.android.googlequicksearchbox/com.google.android.voicesearch.serviceapi.GoogleRecognitionService`.
+To restore its original state, replace `enable` with `default-state`.
+The default recognizer and assistant remain unchanged.
+
+On 13 Dec 2026, two live 4.5 calls reached Send, cleared the composer and
+returned Home. On 4.6 the user confirmed the Miles watch label and reply
+notification. Google rejected a long batch of audio and local dictation
+completed the send. Version 4.7 streams audio in real time to avoid that overflow.
+The helper log identifies the selected provider without logging the message.
+
+**4.7 checkpoint, 13 Dec 2026.** Installed and verified the signed APK in place.
+The host tests passed. A 30-second sample streamed to Google finalized 249 ms
+after input ended. The live 20:18 watch call selected Google and typed the
+transcript. About 1.6 seconds after mic stop the helper reported
+`Send unavailable or draft changed`. It did not press Send. The CMF Calls
+profile reconnected. Leave any existing draft alone. Next, distinguish a
+transient composer update from a changed draft or missing Send control with
+a preview-only test. Keep the recipient and exact-text checks. Log only
+state and lengths, never message contents.
+
+### Watch scripts and group recording (4.3)
+
+1. Select **Macros → + Watch script**, enter a name and assign an unused dial code.
+   You can leave the code blank while preparing the script. Use only a code shown
+   on the saved card. Unmatched numbers can go through as actual phone calls.
+2. Assign existing recordings or choose **Save & record group**. Pick the app you
+   want to open for Start call. The floating panel opens over it once.
+3. Choose **Start call**, wait for the red dot and action name, then perform the
+   taps in the app. Press **Stop & save**. Select the next action on the same panel.
+   Move or collapse the panel while arranging the screen between recordings.
+   A check mark means the action is linked. Record it again to replace the link.
+   Previous takes stay in the library. Choose **Done** to dismiss the panel.
+4. Dial the saved code from the CMF watch. Leave the watch dial screen open and
+   keep the target app visible and unlocked. Start call runs once. Volume up, Volume
+   down, Mute and Unmute each have their own recording. Use the same recording for
+   both mute actions if the app has a toggle. Ending the CMF audio link runs End call
+   once after startup, provided the app still has focus and cellular service is idle.
+
+Only Start call launches an app. Other actions use their recorded taps and speed
+on the current screen. Child dial codes and finish settings do not run inside the
+script. A script waits through silence until the CMF link drops, a failure occurs
+or the Telecom deadline approaches. Losing the Bluetooth route can look like a
+hang-up. Verify that the target app actually ended its call.
+
+**Use watch microphone** requests the CMF communication route for the target app.
+For scripts and mic-enabled macros, Tap Macros starts its own local VoIP session
+while the watch is still dialing, then releases the original pending redirection.
+The active session enables watch controls. This leaves the assistant unchanged.
+A regular macro with the mic enabled waits for the target app's active recording
+and playback. The target app needs mic access and must support this mode.
+
+**Mute and Unmute** use an opt-in microphone check. Enable the watch mic and
+assign one or both actions. Allow microphone access to Tap Macros. A foreground
+service checks for 250 ms of all-zero CMF audio and discards the samples. Some
+apps take exclusive mic access, which can interrupt this check. The CMF muted
+its own uplink without changing Android's mute state in the live recorder test.
+
+**Link media volume** optionally moves the phone media slider one step on a detected
+call volume change. It leaves muted media alone. Changes persist after hang-up.
+Phone volume changes can trigger the same actions. No change is detected at the
+upper or lower limit. A slider jump generates one action.
+
+**Block user taps · Experimental** is off by default. It grabs the physical
+touchscreen while replay uses Android input events. It supports single-finger
+macros. Press Volume Down or Power on the phone to abort. The floating Stop and
+handoff buttons are blocked too. Recording always needs live touch input.
+Replay keeps the screen awake, including gaps between actions. Existing
+screen-off preferences apply after playback ends.
+
+### Watch Recorder
+
+Dial **45** on the CMF after confirming the Watch Recorder card in Tap Macros.
+Mute to pause, unmute to resume, hang up to save. The phone app also offers
+Pause and Stop & save. Leaving the visible recording activity stops capture.
+Files appear under **Recordings / Voice Recorder** as mono 16 kHz AAC in M4A.
+The app needs mic permission and has no network permission. It shares the
+source files `LocalLink.java` and `Mute.java` with Tap Macros. Each APK includes
+its own copy. Other scripts work without the recorder APK installed.
+
+For a fresh setup, save a watch script with **Use Watch Recorder** and dial
+code **45**, then tap **Enable playback 450–459** on the card. This creates ten
+independent dial codes. The button checks for existing assignments first.
+Confirm the playback range in Tap Macros and the Call Toggles role before
+dialing. Unassigned numbers can reach your carrier.
+
+Dial **450** for the latest saved clip, **451** for the previous one, through
+**459** for the tenth newest. The library and player sort this app's published,
+untrashed clips by date added and then media ID, newest first. Saving a clip
+shifts the other codes. Older clips remain in the phone library. An assigned
+empty slot ends immediately. Watch playback checks the CMF output before
+unmuting. Use call volume on the watch or Pause and Resume on the phone.
+Hang up to stop early. Playback also ends when the clip finishes, the watch
+disconnects or you leave the playback screen.
+
+Build from the repository root with `bash watch-recorder/build.sh` and
+`bash tap-macros/build.sh`. Install each signed APK with `adb install -r`.
+The apps use the existing Call Toggles role and root ADB setup on this phone.
+After a local session, the helper waits for the phone to become idle, then
+reconnects only the CMF Calls profile to clear a stuck call screen. See the
+[handoff trace](docs/watch-recorder-handoff.md) for observations and recovery.
+Run `bash tap-macros/tests/run.sh` for synthetic host tests.
 
 **3.1 replay fixes.** The root helper reads the redirection timeout with the phone's
 `settings` command. A direct Settings provider read from its synthetic ActivityThread
@@ -154,9 +337,11 @@ makes the timing identical on both sides. Playback also shows touch dots (`show_
 Home when done" and "turn the screen off when done" (`KEYCODE_SLEEP`; closing: Home key, then `am kill`; **not** `force-stop`, which leaves the app stopped and without push notifications until opened). Record has its own countdown stepper. All stored in `<name>.meta`.
 
 **Watch trigger.** Call Toggles (`hotspot-bridge/Redirect.java`) looks up `number=<digits>` in the `.meta` files (as root),
-then runs `Root run <name> 0 defer` (open app, play, optionally wait and close) and only then calls `cancelCall()`, so the call stays
-pending for the whole macro. Macros leave the shared Telecom timeout unchanged. See the Spotify section above.
-Not yet verified with a real watch call.
+then runs `Root run <name> 0 defer` and calls `cancelCall()` when the helper returns.
+Ordinary replay holds the request through playback. Watch scripts, mic-enabled audio
+and Watch Recorder release it once the local connection is ready. This enables the
+watch controls. The shared Telecom timeout stays unchanged. The CMF tests covered
+recording, playback, script buttons and hang-up.
 
 Gotchas found while testing: the helper must be started with `setsid ... & sleep 1` (the legacy adb `shell:` service
 has a tty; its hangup kills a helper that has not detached yet); the macros dir must be owned by the app uid;
@@ -167,9 +352,10 @@ list, play from the app, stop file. Not verified: Volume Down stop, a real-finge
 
 ## Phone: watch notifications (reCMF)
 
-reCMF (`dev.recmf.debug`) relays phone notifications through `NotificationRelay`. **It only forwards while the phone's
-screen is off** (verified 2026-12-13 with a real app notification: nothing with the screen on, delivered with it off).
-Not a bug. Test hook: `adb shell am broadcast -n dev.local.macros/.Notify --es text hi` posts a real notification from
+reCMF (`dev.recmf.debug`) relays phone notifications through `NotificationRelay`. An earlier test
+on 2026-12-13 delivered only with the screen off. During Miles setup the saved
+`notify_only_when_screen_off` preference was false. Screen-on delivery needs a fresh test.
+The test hook `adb shell am broadcast -n dev.local.macros/.Notify --es text hi` posts a real notification from
 Tap Macros (shell's own `cmd notification post` is silently dropped on this ROM, so it is useless as a test).
 
 ## Phone: fixes

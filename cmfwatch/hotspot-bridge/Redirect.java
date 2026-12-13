@@ -75,8 +75,12 @@ public class Redirect extends CallRedirectionService {
     @Override public void onPlaceCall(Uri handle,PhoneAccountHandle account,boolean interactive){
         final Context c=getApplicationContext();
         final String cmd=commandFor(handle,c.getApplicationInfo().sourceDir);
+        final String dialled=cmd==null?macroCode(handle):null;
+        // Screen off before the dial: keep it dark (Dark.java). Tap Macros codes may need the UI.
+        final boolean ui=dialled!=null&&!"1".equals(dialled)&&!dialled.startsWith("00");
+        final Dark.Session dark=(cmd!=null||dialled!=null)?Dark.begin(c,ui):null;
         if(cmd==null){
-            final String code=macroCode(handle);
+            final String code=dialled;
             if(code==null){placeCallUnmodified();return;}
             if("1".equals(code)){
                 // The watch owns this HFP link until hang-up or cancellation.
@@ -86,7 +90,7 @@ public class Redirect extends CallRedirectionService {
                     catch(Exception e){ result="Music failed: "+e; }
                     final String msg=result;
                     Log.w("Hotspot123",msg);
-                    cancelCall();
+                    cancelCall(); if(dark!=null) dark.release();
                     new Handler(Looper.getMainLooper()).post(()->Toast.makeText(c,msg,Toast.LENGTH_LONG).show());
                 }).start();
                 return;
@@ -102,7 +106,7 @@ public class Redirect extends CallRedirectionService {
                     }catch(Exception e){ msg="Quick replies: "+e; }
                     Log.w("Hotspot123",msg);
                     if(msg.startsWith("Quick replies: set")) Chime.ok(c); else Chime.fail(c);   // while the call is still held: the watch audio link is up
-                    cancelCall();
+                    cancelCall(); if(dark!=null) dark.release();
                     final String m=msg;
                     new Handler(Looper.getMainLooper()).post(()->Toast.makeText(c,m,Toast.LENGTH_LONG).show());
                 }).start();
@@ -112,7 +116,7 @@ public class Redirect extends CallRedirectionService {
                 // next set of watch quick replies (00), optionally with a typed first reply (00 + keypad digits)
                 final String word=code.length()>2?decode(code.substring(2)):null;
                 if(code.length()>2&&(word==null||word.isEmpty()||word.length()>60||!word.matches("[a-z ]+"))){
-                    new Thread(()->{ Chime.fail(c); cancelCall(); }).start();
+                    new Thread(()->{ Chime.fail(c); cancelCall(); if(dark!=null) dark.release(); }).start();
                     new Handler(Looper.getMainLooper()).post(()->Toast.makeText(c,"Quick replies: could not read that word",Toast.LENGTH_LONG).show());
                     return;
                 }
@@ -121,7 +125,7 @@ public class Redirect extends CallRedirectionService {
                     try{ msg=AdbShell.run(switchReplies(word),8000).trim(); }catch(Exception e){ msg="Quick replies: "+e; }
                     Log.w("Hotspot123",msg);
                     if(msg.startsWith("Quick replies: set")) Chime.ok(c); else Chime.fail(c);   // while the call is still held: the watch audio link is up
-                    cancelCall();
+                    cancelCall(); if(dark!=null) dark.release();
                     final String m=msg;
                     new Handler(Looper.getMainLooper()).post(()->Toast.makeText(c,m,Toast.LENGTH_LONG).show());
                 }).start();
@@ -131,11 +135,11 @@ public class Redirect extends CallRedirectionService {
             new Thread(()->{
                 String name="",msg;
                 try{ name=AdbShell.run(lookup(code),8000).trim().replaceAll("[^A-Za-z0-9_-]",""); }catch(Exception e){ Log.w("Hotspot123","lookup failed: "+e); }
-                if(name.isEmpty()){ new Handler(Looper.getMainLooper()).post(this::placeCallUnmodified); return; }
+                if(name.isEmpty()){ if(dark!=null) dark.abort(); new Handler(Looper.getMainLooper()).post(this::placeCallUnmodified); return; }
                 try{ msg=AdbShell.run(runMacro(name),300000); }
                 catch(Exception e){ msg="Macro failed: "+e; }
                 Log.w("Hotspot123","macro "+name+": "+msg);
-                cancelCall();
+                cancelCall(); if(dark!=null) dark.release();
                 if(msg.contains("screenoff-pending")){
                     // ending the call wakes the screen; sleep it afterwards
                     try{ Thread.sleep(500); AdbShell.run("input keyevent KEYCODE_SLEEP"); }catch(Exception e){ Log.w("Hotspot123","screen off failed: "+e); }
@@ -150,7 +154,7 @@ public class Redirect extends CallRedirectionService {
             try{ msg=AdbShell.run(cmd); }
             catch(Exception e){ msg="Hotspot failed: "+e; }
             Log.w("Hotspot123","result: "+msg);
-            cancelCall();
+            cancelCall(); if(dark!=null) dark.release();
             final String m=msg;
             new Handler(Looper.getMainLooper()).post(()->Toast.makeText(c,m,Toast.LENGTH_SHORT).show());
         }).start();

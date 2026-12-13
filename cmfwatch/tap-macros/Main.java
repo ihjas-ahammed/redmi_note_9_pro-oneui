@@ -31,7 +31,8 @@ import android.view.ViewGroup;
 public class Main extends Activity {
     static final int BG = 0xFF101114, CARD = 0xFF1D1F23, TEXT = 0xFFF6F7FA, DIM = 0xFFB1B6BF,
             RED = 0xFFFF8177, GREEN = 0xFF84E4B5;
-    LinearLayout list, phraseList;
+    LinearLayout list, phraseList, scripts;
+    final Scripts editor = new Scripts(this);
     EditText name;
     String appPkg, appAct, appLabel;
     TextView appTile;
@@ -187,7 +188,9 @@ public class Main extends Activity {
         library = column(); replies = column();
         body.addView(library); body.addView(replies);
         libraryTitle = label("", 14, DIM, true);
-        library.addView(libraryTitle);
+        scripts = column();
+        library.addView(scripts);
+        library.addView(libraryTitle, below(20));
         list = column();
         library.addView(list, below(10));
 
@@ -259,7 +262,7 @@ public class Main extends Activity {
             String n = name.getText().toString().trim().replaceAll("[^A-Za-z0-9_-]", "_");
             if (n.isEmpty()) n = "macro";
             String base = n; int k = 2;
-            while (new File(dir(), n + ".mac").exists()) n = base + "_" + k++;
+            while (Floater.taken(this, n)) n = base + "_" + k++;
             if (!writeMeta(n)) return;
             dialog.dismiss();
             selectPage(false);
@@ -446,6 +449,39 @@ public class Main extends Activity {
 
     static final String WATCH = "Switch to watch audio";
 
+    static final String MIC_HINT = "Requests the CMF mic for voice apps. The app needs mic access and must support Bluetooth input.";
+
+    Switch guardSwitch(java.util.Properties m) {
+        return toggle("Block user taps · Experimental", "1".equals(m.getProperty(TouchGuard.OPTION)));
+    }
+    static final String GUARD_HINT = "Single-finger replay only. Press Volume Down or Power on the phone to stop. This also blocks floating controls.";
+
+    Switch micSwitch(java.util.Properties m) {
+        return toggle("Use watch microphone", "1".equals(m.getProperty(WatchAudio.MIC)));
+    }
+
+    boolean saveCode(String n, EditText num, java.util.Properties m, boolean required) {
+        String code = num.getText().toString().trim();
+        if (code.isEmpty() && required) {
+            num.setError("Add a dial code to use watch audio"); num.requestFocus(); return false;
+        }
+        if (!code.isEmpty()) {
+            if (!WatchScript.validCode(code)) {
+                num.setError("Use 1–8 digits. Codes 1–6 and the 00 prefix are reserved.");
+                num.requestFocus(); return false;
+            }
+            String[] all = dir().list((dd, f) -> f.endsWith(".meta"));
+            if (all != null) for (String f : all) {
+                String other = f.substring(0, f.length() - 5);
+                if (!other.equals(n) && code.equals(Floater.readMeta(this, other).getProperty("number"))) {
+                    num.setError("Already used by " + other); num.requestFocus(); return false;
+                }
+            }
+            m.setProperty("number", code);
+        } else m.remove("number");
+        return true;
+    }
+
     void settings(String n, boolean enableAudio) {
         java.util.Properties m = Floater.readMeta(this, n);
         LinearLayout box = column();
@@ -456,6 +492,14 @@ public class Main extends Activity {
         Switch audio = toggle(WATCH, enableAudio || "1".equals(m.getProperty(WatchAudio.OPTION)));
         box.addView(audio, below(8));
         box.addView(caption("Start from the CMF watch. The link stays open after the last tap until music or a voice note finishes."));
+        Switch mic = micSwitch(m);
+        mic.setEnabled(audio.isChecked());
+        audio.setOnCheckedChangeListener((button, enabled) -> {
+            mic.setEnabled(enabled);
+            if (!enabled) mic.setChecked(false);
+        });
+        box.addView(mic, below(6));
+        box.addView(caption(MIC_HINT));
         box.addView(label("Playback", 15, TEXT, true), below(18));
         EditText cd = field(m.getProperty("countdown", "3"), "3", true);
         cd.setContentDescription("Phone countdown in seconds");
@@ -476,6 +520,9 @@ public class Main extends Activity {
         speedRow.addView(caption("Speed"), weight(0));
         speedRow.addView(sp);
         box.addView(speedRow, below(4));
+        Switch block = guardSwitch(m);
+        box.addView(block, below(10));
+        box.addView(caption(GUARD_HINT));
         box.addView(label("When finished", 15, TEXT, true), below(14));
         Switch close = toggle("Close app and go Home", "1".equals(m.getProperty("autoclose")));
         Switch off = toggle("Turn off screen", "1".equals(m.getProperty("screenoff")));
@@ -491,6 +538,11 @@ public class Main extends Activity {
                 .setTitle("Delete “" + n.replace('_', ' ') + "”?")
                 .setMessage("This removes the recording and its watch dial code.")
                 .setPositiveButton("Delete", (d, w) -> {
+                    String used = editor.using(n);
+                    if (used != null) {
+                        Toast.makeText(this, "Unlink this recording from " + used + " first", Toast.LENGTH_LONG).show();
+                        return;
+                    }
                     if (new File(dir(), n + ".mac").delete()) {
                         new File(dir(), n + ".meta").delete();
                         dialog.dismiss();
@@ -498,34 +550,19 @@ public class Main extends Activity {
                     } else Toast.makeText(this, "Could not delete this macro", Toast.LENGTH_SHORT).show();
                 }).setNegativeButton("Cancel", null).show());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String code = num.getText().toString().trim();
-            if (code.isEmpty() && audio.isChecked()) {
-                num.setError("Add a dial code to use watch audio"); num.requestFocus(); return;
-            }
-            if (!code.isEmpty()) {
-                if (!code.matches("[0-9]{1,8}") || code.matches("[1-6]") || code.startsWith("00")) {
-                    num.setError("Use 1–8 digits. Codes 1–6 and the 00 prefix are reserved.");
-                    num.requestFocus(); return;
-                }
-                String[] all = dir().list((dd, f) -> f.endsWith(".meta"));
-                if (all != null) for (String f : all) {
-                    String other = f.substring(0, f.length() - 5);
-                    if (!other.equals(n) && code.equals(Floater.readMeta(this, other).getProperty("number"))) {
-                        num.setError("Already used by " + other); num.requestFocus(); return;
-                    }
-                }
-                m.setProperty("number", code);
-            } else m.remove("number");
+            if (!saveCode(n, num, m, audio.isChecked())) return;
             String seconds = cd.getText().toString().trim();
             if (seconds.isEmpty()) seconds = "3";
             if (!seconds.matches("[0-9]{1,2}") || Integer.parseInt(seconds) > 30) {
                 cd.setError("Enter 0–30 seconds"); cd.requestFocus(); return;
             }
             m.setProperty("countdown", seconds);
+            m.setProperty(TouchGuard.OPTION, block.isChecked() ? "1" : "0");
             m.setProperty("speed", speeds[sp.getSelectedItemPosition()]);
             m.setProperty("autoclose", close.isChecked() ? "1" : "0");
             m.setProperty("screenoff", off.isChecked() ? "1" : "0");
             m.setProperty(WatchAudio.OPTION, audio.isChecked() ? "1" : "0");
+            m.setProperty(WatchAudio.MIC, audio.isChecked() && mic.isChecked() ? "1" : "0");
             if (Floater.writeMeta(this, n, m)) {
                 dialog.dismiss();
                 refresh();
@@ -611,7 +648,12 @@ public class Main extends Activity {
             }
             ui.post(() -> {
                 if (!Settings.canDrawOverlays(this)) { Toast.makeText(this, "Overlay permission missing", Toast.LENGTH_LONG).show(); return; }
-                startService(new Intent(this, Floater.class).putExtra("mode", mode).putExtra("name", n).putExtra("count", countdown()));
+                Intent request = new Intent(this, Floater.class).putExtra("mode", mode).putExtra("name", n).putExtra("count", countdown());
+                if (mode.equals("group") && appPkg != null) {
+                    request.putExtra("pkg", appPkg).putExtra("act", appAct).putExtra("label", appLabel)
+                            .putExtra("fresh", fresh.isChecked());
+                }
+                startService(request);
                 startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             });
         }).start();
@@ -647,7 +689,11 @@ public class Main extends Activity {
     void refresh() {
         list.removeAllViews();
         String[] files = dir().list((d, f) -> f.endsWith(".mac"));
-        int total = files == null ? 0 : files.length;
+        if (files == null) files = new String[0];
+        Arrays.sort(files);
+        scripts.removeAllViews();
+        editor.library(scripts, files);
+        int total = files.length;
         libraryTitle.setText(total == 1 ? "1 saved macro" : total + " saved macros");
         if (total == 0) {
             LinearLayout empty = panel();
@@ -659,7 +705,6 @@ public class Main extends Activity {
             list.addView(empty);
             return;
         }
-        Arrays.sort(files);
         for (String file : files) {
             String n = file.substring(0, file.length() - 4);
             java.util.Properties m = Floater.readMeta(this, n);
@@ -710,9 +755,18 @@ public class Main extends Activity {
                     return;
                 }
                 m.setProperty(WatchAudio.OPTION, audio.isChecked() ? "1" : "0");
+                if (!audio.isChecked()) m.remove(WatchAudio.MIC);
                 Floater.writeMeta(this, n, m);
                 refresh();
             });
+            if (watch) {
+                Switch mic = micSwitch(m);
+                mic.setOnClickListener(v -> {
+                    m.setProperty(WatchAudio.MIC, mic.isChecked() ? "1" : "0");
+                    if (!Floater.writeMeta(this, n, m)) refresh();
+                });
+                card.addView(mic, below(6));
+            }
             LinearLayout actions = line();
             TextView cfg = button("Settings", SURFACE, TEXT);
             cfg.setOnClickListener(v -> settings(n, false));
