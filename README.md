@@ -90,3 +90,21 @@ Notes: PSI (`/proc/pressure/memory`) is not reliable on this 4.14 kernel: it rea
 The kernel has BPF JIT always on, and each app process start/exit JIT-allocates its seccomp filter. Heavy process
 churn (the boot storm after a soft reboot, a full `bg-dexopt-job` while gaming) can stall process starts long enough
 to trigger the system_server watchdog.
+
+## Future plans
+
+### Face unlock (not working yet)
+
+The Face recognition page in Settings stays blank. What was tried and what was learned:
+
+- **The front end is easy.** The Samsung face HAL `vendor.samsung.hardware.biometrics.face@3.0-service` (with its `face@2.0`/`face@3.0` libs, taken from a Galaxy A73 vendor) loads and registers on this phone when it is placed on `odmfix`:
+  - binary in `/odm/bin/hw/` (label `hal_face_default_exec`)
+  - libs in `/odm/lib` and `/odm/lib64`
+  - init rc in `/odm/etc/init/`
+  - VINTF fragment in `/odm/etc/vintf/manifest/`, which must list `@2.0` **and** `@3.0::ISehBiometricsFace/default` plus `android.hardware.biometrics.face@1.0::IBiometricsFace/default`
+- **The engine is the blocker.** The HAL `dlopen`s `libFaceService.so`, which needs Samsung's matching engine and Samsung-signed trusted apps (TAs) in the secure world. Xiaomi's Qualcomm secure world will not load Samsung-signed TAs, so the stock engine cannot run here. Other ports that got face unlock working are Samsung-to-Samsung (for example, the A50 One UI 9 port), where the TAs already match.
+- **Possible future route:** write a small replacement `libFaceService.so` (or a full face HAL) that matches faces on the normal CPU with an open model instead of in the TEE. It would work, but it would be weak security (photos could fool it) and would only count as a "convenience" biometric, so banking apps would not accept it.
+
+### Touch lag when the phone is hot
+
+This lag also happens on other ROMs, so it is not caused by One UI. The likely causes are thermal throttling of the CPU (which can be tuned, or helped with a touch boost) or the touch controller/panel behaving badly when hot (hardware). Next step: heat the phone under load while logging CPU frequency caps, thermal zones and raw `getevent` timing to tell the two apart.
