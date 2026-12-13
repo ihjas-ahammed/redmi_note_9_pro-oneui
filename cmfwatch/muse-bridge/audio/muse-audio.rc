@@ -1,0 +1,3 @@
+# Supply the missing generic Bluetooth SCO output before audioserver starts.
+on post-fs && property:ro.product.device=curtana && property:ro.build.version.incremental=S911USQU8GZIF
+    mount none /vendor/odm/etc/muse-audio.xml /vendor/etc/audio_policy_configuration_sec.xml bind

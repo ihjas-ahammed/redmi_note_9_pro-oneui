@@ -1,0 +1,4 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+ android:packageNames="com.facebook.aura" android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+ android:accessibilityFeedbackType="feedbackGeneric" android:notificationTimeout="100"
+ android:accessibilityFlags="flagReportViewIds" android:canRetrieveWindowContent="true"/>

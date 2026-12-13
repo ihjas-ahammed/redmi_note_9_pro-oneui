@@ -1,0 +1,133 @@
+# CMF Watch Pro 2 — custom watchfaces (no Nothing X app)
+
+See `README.md` for the repo map and the phone-side work (call toggles, Muse Watch, WhatsApp fix, kernel investigation).
+
+Build `.bin` watchfaces ourselves and install them with the **reCMF** app (dev.recmf.debug).
+Nothing X and Gadgetbridge are disabled on the phone. Only one app can talk to the watch at a time.
+
+## Working rules (from the user)
+- The user does the taps on the phone and watch themselves ("just make me do it"). We build and push files.
+- Show a preview and wait for the user's OK before building or pushing a final `.bin`.
+- Save previews to `~/Downloads/` and to the phone's `/sdcard/Download/`.
+- Phone adb: `adb connect 192.168.31.2:5555`. If it's offline, the phone is asleep or off Wi-Fi: tell the user.
+- The env is the venv: `venv/bin/python -I` (lz4, pillow, numpy).
+- Never publish private data (email, PIN, Wi-Fi passwords).
+
+## Layout
+- `tools/cmfface.py spec.json out.bin`: the builder. A spec lists elements: `image` (static or `source` pick), `number`, `hand`; plus `name` and `preview` (a 270×270 thumb).
+- `tools/render.py file.bin [out.png]`: validates (Gadgetbridge checks) and renders. Set the shown values with env `SAMPLE='{"hexid":val,...}'`.
+- `tools/ui.sh`: adb UI helper (dump | tap "Text" | shot). `tools/elements.py`, `dump.py`, `extract.py`: inspect existing bins.
+- `samples/`: official Nothing faces. `community/`: community faces. Both are useful for format reference.
+- `fonts/GoogleSansFlex.ttf` (OFL), a variable font with axes ROND, opsz, slnt, wdth, wght.
+- `apk/`: gb.apk, gbn.apk, recmf.apk.
+- Format reference: `tools/FMC_FORMAT_NOTES.md` (the full FMC notes; the key facts are below).
+
+## .bin format (decoded and verified)
+- **Layout:** 36-byte header, then the tree, then the images, then a footer that repeats the header.
+- **Header fields:** crc32raw(header[4:36]+tree), `01 00 00 00`, name[15], `0x0a`, bodyLen = filelen − 36, resLen, crc32raw(resources).
+- **crc32raw:** polynomial 0xEDB88320, init 0, no final xor.
+- **Tree:** `20 len [21 len (86 name64) (28 preview) elements]`.
+  - Official faces also carry a **`22` node = AOD screen** next to `21`. Our builder does NOT write it yet.
+- **Element:** `kind len (01 len x y w h 00*5 src16 max24 61 count16 off32 size16*count) [extra]`.
+- **Element kinds:**
+  - 0x30: an image, or an image picked by `idx = value % N`.
+  - 0x60: a number made of digit images, drawn left to right at the same y. It can't rotate, has no centring, and has extra `40 flag`.
+  - 0x70: a hand.
+  - 0x81: an arc. The builder doesn't support it.
+- **Images:** LVGL header `cf | w<<10 | h<<21`, datalen, then an LZ4 block. cf4 = RGB565, cf5 = RGB565 + A8. Every list must be contiguous; repeated entries are stored again.
+
+**Sources:**
+
+| Source | ID |
+|---|---|
+| hour, follows the 12/24h setting | 0x01 |
+| hour, forced 24h | 0x07 |
+| hour tens / ones, 12h | 0x02 / 0x03 |
+| hour tens / ones, 24h | 0x05 / 0x06 |
+| minute | 0x0b |
+| minute tens / ones | 0x0c / 0x0d |
+| hour / minute / second hands | 0x0a / 0x0e / 0x12 |
+| AM/PM | 0x13 |
+| month | 0x15 |
+| day | 0x17 |
+| weekday, 0 = Sun | 0x18 |
+| steps | 0x19 |
+| heart rate | 0x1a |
+| SpO2 | 0x1b |
+| battery | 0x24 |
+| steps % of goal | 0x25 |
+
+**Limits:**
+- No tap or interaction support.
+- Watch 3 Pro procedural widgets can boot-loop a Pro 2. Don't use them.
+- Curved text works only as a pre-rendered pick per value. Steps can't curve.
+- Largest face installed so far: 258 KB. FMC tested the Pro 2 up to about 1.955 MB.
+- Upload: Gadgetbridge fails with reply 10. reCMF works (it uses cmd 9075, mode 03, newId = max+1).
+
+## Faces
+- `faces/dotgrid/`: Dot Grid. **Installed and working** on the watch.
+- `faces/azure/`: Azure Stack. `AzureStack.bin` (blue, 210 KB) was pushed. The user never reported whether it installed. `make_assets.py` still has an unrequested hourly-background edit; the user said "no need".
+- `faces/stack4/`: **Pastel Stack** (current work), based on the user's photo `reference.png`.
+  - `fit.py` fits the digits to the photo and writes `fit.json`: GSF size 166, wght 925, wdth 108, stroke 7, rot −16, plus the palette and offsets.
+  - `make_assets.py [--24h]` writes `png/` and `spec.json`. `build.sh [out.bin]` builds, renders the thumb, rebuilds and renders the previews (`PREVIEW_DIR` env sets where they go).
+  - **Current design**, after the user's requests:
+    - Big staggered pastel digits (12h, leading zero).
+    - Top: centred, level row of blue calendar icon + grey weekday (right-aligned) + white date.
+    - Left (x ≤ 92, y 177): battery icon that fills with the charge (coral at ≤ 20%) and the value.
+    - Right (icons at x 348, values at x 375): pink heart + bpm (row y 162), purple steps + count (row y 192).
+    - Bottom: a thin steps-goal arc (track + purple progress, source 0x25).
+    - Values are soft white; icons use the digit pastels.
+  - `PastelStack.bin` (456 KB) was built and pushed to the phone's Download, along with `PastelStack_preview.png` (3 states + AOD). **No install result reported yet.**
+  - `aod_preview.py HHMM out.png [date]` renders the AOD look: outline digits and a dim date, about 5% of pixels lit. **Preview only.**
+
+## Phone soft reboots (2026-12-13)
+
+The last two watchdog restarts followed failures to start Chrome's native-only renderer. The kernel stayed up. On Chrome 158.0.8127.107, the root-owned `/data/local/chrome-command-line` (0644) now contains `_ --javaless-renderers=disable`. No kernel flash was needed. With a page open, check `adb shell 'ps -A | grep com.android.chrome:sandboxed'` for `SandboxedProcessService0`. All ten local JavaScript tests passed across three launches. Long-term stability and persistence after a full reboot remain unverified. See README for logs and rollback.
+
+## Phone-side apps (watch quick replies, dial codes)
+
+Details in `README.md` and `docs/quick-reply-notes.md`. Build each app with its `build.sh`, then `adb install -r`.
+
+- **Patched reCMF** (`recmf-patch/`): `python3 recmf-patch/build.py WORKDIR` (needs baksmali/smali 2.5.2 jars in `WORKDIR/tools`, PATH with `sdk/android-16`). Signed with our own key (`key.p12`, not in git). First install needs a full uninstall, which loses the pairing key: clear data and re-pair. Later updates: `pm install -r`. It syncs quick replies to the watch (0x9073, per-chunk leading `1`, max 10 per set, 100 bytes each), adds the Reply button (payload[1] bit 1), handles the watch's reply (0xA06E, answers 0x906E) and dedupes notifications by key + time + text.
+- **Reply files** (in `/data/data/dev.recmf.debug/files/`): `quick_replies.txt` (up to 100 lines = 10 sets of 10), `qr_set` (active set, 0-9), `qr_first` (typed or saved phrase, goes first). reCMF re-sends when any change.
+- **Dial codes from the watch** (Call Toggles, `hotspot-bridge/Redirect.java`; the call never dials):
+  - `00` = next reply set (wraps).
+  - `00` + keypad digits = typed word first in the next set. 1=abcd 2=efg 3=hij 4=klm 5=nop 6=qrs 7=tuv 8=wxy 9=z; n presses = nth letter, `0` ends a letter, `00` inside = space.
+  - `000` + code = saved phrase (Tap Macros -> Saved phrases, file `dev.local.macros/files/phrases.txt`) first in the next set.
+  - Tap Macros rejects macro codes 1-6 and anything starting with `00`.
+- **Confirmation chime** (`Chime.java`): synthesised two-note chime (low note on error), played through the watch over the Bluetooth hands-free (SCO) link while the call is still held, before hang-up. The watch link is only listed during the call; no phone fallback (stays silent). Level is `mix[i] * 4675` (tuned by the user, do not change without asking). The call-stream volume is set to 20% for the chime and restored afterwards. Needs BLUETOOTH_CONNECT granted: `pm grant dev.local.hotspot android.permission.BLUETOOTH_CONNECT`.
+- **Dial `1`** (`Music.java`, updated 2026-12-13). Dial from the watch and keep its dial screen open. The helper uses the existing CMF hands-free link and Spotify's local media session. It stops 30 seconds before the shared Telecom deadline (now 24 hours). The phone reads `telecom.user_defined_call_redirection_timeout` before redirection starts. Macros must leave it alone. The helper sends a heartbeat every 5 seconds over loopback ADB with a 20-second idle timeout. The link is lost on cancellation. Avoid trying to reopen it in a loop.
+  - One UI mutes existing players during dialing. A PLAYING session can still be silent. Check the active Spotify track and its gain in `dumpsys media.audio_flinger`, plus the SCO output and `logcat -s Hotspot123`. The system-UID helper restores gain only on Spotify's active media player when client volume alone is muted on the CMF route.
+  - The watch ended phone-initiated SCO after about 0.5 s, including a self-managed Telecom test that also took focus from Spotify. That test account was unregistered. A 202-second watch test passed both old cutoffs, automatically resumed the next track at 164 seconds, and released SCO on a mid-track Spotify pause. Acoustic output and watch hang-up behavior need user confirmation.
+- **Tap Macros** (`tap-macros/`): v3.1 installed in place. Macros are on the first tab, quick replies and phrases on Watch replies. **Switch to watch audio** (`watchaudio=1` in the macro's metadata) opts a watch-dialled macro into monitoring its app's audio through the final clip. A phone replay with a dial code can also switch via the floating control and a matching watch dial. See `WatchAudio.java`, `Handoff.java` and README. Keep the timeout read in `Root.sh` because this root process cannot access the Settings provider directly. The playback overlay avoids recorded gesture starts. Existing recordings and settings were preserved.
+  - v3.1 passed the root preflight up to the missing watch link check, simulated audio idle checks and `tests/PlaybackPositionTest.java`. A read-only check of the old and new recordings confirmed the overlay moves clear of the new recording's first tap. Full watch replay of a new recording with audio is still unverified.
+- Not confirmed on the watch yet: the second message after a reply (dedupe fix), and long lists on the watch screen. Backups in `/home/ihjas/miatoll-work/backups/` hold the watch key: delete when no longer needed.
+- Find-watch (`am startservice -n dev.recmf.debug/dev.recmf.service.WatchService -a dev.recmf.action.FIND_WATCH`) works but the user dislikes its sound.
+
+## Next steps (pending)
+1. Hear back how Pastel Stack installs or looks on the watch, and adjust.
+2. If the user wants the AOD: add `22` (AOD screen) support to `tools/cmfface.py`. Copy the structure from the official samples' `22` nodes and validate before pushing. The AOD's assets come from the `aod_preview.py` logic.
+3. Optional: a 24h build (`ARGS=--24h build.sh`). The user only asked about it, so it hasn't been built.
+
+## Firmware research — paused at the user's request
+
+Resume only when the user asks. All work so far used a downloaded stock image. Nothing was flashed to the watch. Its installed version and a reliable recovery method remain unverified.
+
+### Local files
+
+- `firmware/JX402_V1.0.0.73.bin` is the Watch Pro 2 stock image from [FMC Watch Utils](https://github.com/fmctools/cmf-watch-utils). Board `jx402_01_3089c`. SHA-256 matched the Git LFS pointer and both AOTA containers passed CRC checks.
+- `firmware/utils/` contains the toolkit. Its firmware binaries may be Git LFS pointers. Use the image above. Outer partitions are in `firmware/extracted/`. Inner TEMP entries were already uncompressed, so we read them with `Image.stored()` and verified both against the XML checksums. See `firmware/TEMP/raw/app.bin`, `sdfs.bin` and `firmware/inventory.txt`.
+- `firmware/files/` contains extracted filesystems. Look under `res/` for `bt_watch.res` (graphics), `bt_watch.sty` (layouts) and `bt_watch.eng` (English strings), `sdfs_k/` for logos and sounds, `fonts/` for fonts and watchfaces, and `res_e/` for animations.
+- Open `firmware/graphics/index.html` for 2,192 interface graphics and 3 logo images. All exported PNGs passed pixel comparisons. Open `firmware/layouts.html` to search 181 scenes by text or picture ID. `firmware/layouts.csv` maps nodes to resources. Scenes can include alternate states. Raw coordinates do not necessarily reflect runtime placement.
+- Regenerate from the project root with `venv/bin/python -I firmware/export_graphics.py` and `venv/bin/python -I firmware/layouts.py`.
+
+### Browser emulator
+
+- [Local emulator](http://127.0.0.1:18765/emulator/watch-pro-2/) uses the cached stock files in `firmware/preview/site/`. Check `systemctl --user is-active cmf-watch-preview`. If the transient service has stopped, run `venv/bin/python -I firmware/preview/serve.py` from the project root and keep it running.
+- [Hosted emulator](https://cmf.arnv.dev/emulator/watch-pro-2/) reached the CMF boot logo after the 90-second warning. Local startup reached firmware execution with external requests blocked. Its app.bin matched the extracted executable. Full menu navigation, modified firmware and hardware recovery remain untested. Local files speed up loading, but CPU emulation still runs in WebAssembly.
+
+### Ideas for later
+
+- A proposed Nothing OS-inspired theme would use black backgrounds, white dot-matrix headings, red accents, circular icons and Google Sans body text. The user has not chosen a theme. Other candidates include quick settings, charging graphics, boot logos, sounds, fonts, labels and built-in watchfaces.
+- First confirm the stock emulator reaches the menus. Then trace one visible icon to its scene and picture ID, verify a byte-identical unmodified resource round trip, and test one replacement on a copy in the emulator. Keep the original image intact.
+- Layout changes need testing. New apps, replies, gestures, widgets and data sources are speculative and may require executable changes. No physical firmware update is authorized. Establish recovery options and get explicit approval before any device flashing.

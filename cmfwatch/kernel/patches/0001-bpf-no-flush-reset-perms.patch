@@ -1,0 +1,28 @@
+bpf: do not tag BPF progs/JIT images with VM_FLUSH_RESET_PERMS
+
+On this arm64 4.14 tree set_memory_*() only changes the vmalloc alias (no
+ARCH_HAS_SET_DIRECT_MAP, no linear-alias handling), so there is nothing to
+reset on free. Tagging every bpf_prog / JIT image (including the seccomp
+filter of every app process) sends each free through vm_remove_mappings() ->
+_vm_unmap_aliases(): a global vmap_purge_lock mutex, a walk of all per-CPU
+vmap blocks and a TLB flush. Under heavy process churn and memory pressure
+the free_work kworkers pile up in D state (bpf_prog_free_deferred ->
+bpf_jit_free -> vfree -> __vunmap), stalling process start until the
+framework watchdog fires. Free them via the normal lazy vfree path instead.
+
+--- a/include/linux/filter.h
++++ b/include/linux/filter.h
+@@ -846,13 +846,11 @@
+ 
+ static inline void bpf_prog_lock_ro(struct bpf_prog *fp)
+ {
+-	set_vm_flush_reset_perms(fp);
+ 	set_memory_ro((unsigned long)fp, fp->pages);
+ }
+ 
+ static inline void bpf_jit_binary_lock_ro(struct bpf_binary_header *hdr)
+ {
+-	set_vm_flush_reset_perms(hdr);
+ 	set_memory_ro((unsigned long)hdr, hdr->pages);
+ }
+ 

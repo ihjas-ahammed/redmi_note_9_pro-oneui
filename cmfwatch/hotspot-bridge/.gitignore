@@ -1,0 +1,5 @@
+key.*
+*.zip
+*.jar
+build/
+*.apk*

@@ -1,0 +1,9 @@
+# Auto-pair the CMF watch after boot, no confirmation dialog.
+service autopair /system/bin/sh /vendor/odm/etc/autopair.sh
+    user root
+    group root
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1 && property:ro.product.device=curtana
+    start autopair

@@ -1,0 +1,33 @@
+# secrets / signing keys - never commit
+*.p12
+*.jks
+*.keystore
+key.pass
+*.pem
+.env
+
+# environments and generated output
+venv/
+out/
+renders/
+build/
+buildlog
+*.idsig
+__pycache__/
+
+# third-party / large / not ours
+firmware/
+samples/
+community/
+apk/
+android.jar
+platform.zip
+*.apk
+*.img
+*.bin.bak
+
+# personal photo used as design reference; regenerable face assets
+faces/*/reference*.png
+faces/*/png/
+watch-autopair/autopair.jar
+watch-autopair/autopair.mac

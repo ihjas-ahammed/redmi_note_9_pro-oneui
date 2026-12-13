@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="4" android:versionName="3.1">
+ <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <queries>
+  <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+ </queries>
+ <application android:label="Tap Macros" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
+  <activity android:name=".Main" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+   <intent-filter>
+    <action android:name="android.intent.action.MAIN"/>
+    <category android:name="android.intent.category.LAUNCHER"/>
+   </intent-filter>
+  </activity>
+  <service android:name=".Floater" android:exported="false"/>
+  <receiver android:name=".Notify" android:exported="false"/>
+ </application>
+</manifest>

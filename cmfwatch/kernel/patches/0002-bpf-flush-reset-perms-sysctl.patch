@@ -1,0 +1,61 @@
+diff --git a/include/linux/filter.h b/include/linux/filter.h
+index 73cc58e02..2bb094ae6 100644
+--- a/include/linux/filter.h
++++ b/include/linux/filter.h
+@@ -844,15 +844,20 @@ bpf_ctx_narrow_access_offset(u32 off, u32 size, u32 size_default)
+ 
+ #define bpf_classic_proglen(fprog) (fprog->len * sizeof(fprog->filter[0]))
+ 
++/* runtime switch: net.core.bpf_flush_reset_perms (0 = cheap lazy vfree, 1 = flush/reset on free) */
++extern int sysctl_bpf_flush_reset_perms;
++
+ static inline void bpf_prog_lock_ro(struct bpf_prog *fp)
+ {
+-	set_vm_flush_reset_perms(fp);
++	if (sysctl_bpf_flush_reset_perms)
++		set_vm_flush_reset_perms(fp);
+ 	set_memory_ro((unsigned long)fp, fp->pages);
+ }
+ 
+ static inline void bpf_jit_binary_lock_ro(struct bpf_binary_header *hdr)
+ {
+-	set_vm_flush_reset_perms(hdr);
++	if (sysctl_bpf_flush_reset_perms)
++		set_vm_flush_reset_perms(hdr);
+ 	set_memory_ro((unsigned long)hdr, hdr->pages);
+ }
+ 
+diff --git a/kernel/bpf/core.c b/kernel/bpf/core.c
+index 2532341da..3bbc3b020 100644
+--- a/kernel/bpf/core.c
++++ b/kernel/bpf/core.c
+@@ -529,6 +529,9 @@ void bpf_prog_kallsyms_del_all(struct bpf_prog *fp)
+ 	bpf_prog_kallsyms_del(fp);
+ }
+ 
++/* 0 = do not tag progs/JIT images VM_FLUSH_RESET_PERMS (cheap free); 1 = stock behaviour */
++int sysctl_bpf_flush_reset_perms __read_mostly;
++
+ #ifdef CONFIG_BPF_JIT
+ /* All BPF JIT sysctl knobs here. */
+ int bpf_jit_enable   __read_mostly = IS_BUILTIN(CONFIG_BPF_JIT_DEFAULT_ON);
+diff --git a/net/core/sysctl_net_core.c b/net/core/sysctl_net_core.c
+index 338ee1689..7b4db9307 100644
+--- a/net/core/sysctl_net_core.c
++++ b/net/core/sysctl_net_core.c
+@@ -384,6 +384,15 @@ static struct ctl_table net_core_table[] = {
+ 		.extra2		= &two,
+ # endif
+ 	},
++	{
++		.procname	= "bpf_flush_reset_perms",
++		.data		= &sysctl_bpf_flush_reset_perms,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= &zero,
++		.extra2		= &one,
++	},
+ # ifdef CONFIG_HAVE_EBPF_JIT
+ 	{
+ 		.procname	= "bpf_jit_harden",

@@ -1,0 +1,3 @@
+# Runs before zygote starts. Only on the tested curtana build.
+on post-fs && property:ro.product.device=curtana && property:ro.build.version.incremental=S911USQU8GZIF
+    exec - root root -- /system/bin/sh /vendor/odm/etc/sf-fix.sh

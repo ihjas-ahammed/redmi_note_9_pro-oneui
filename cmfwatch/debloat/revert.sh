@@ -1,0 +1,32 @@
+#!/bin/bash
+# Re-enable everything that debloat disabled
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.dressroom
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.notes
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.reminder
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.routines
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.sharelive
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.smartcapture
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.watchmanagerstub
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.aremoji
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.calendar
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.fmm
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.forest
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.intellivoiceservice
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.kidsinstaller
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.mcf.autohotspot
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.mcfds
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.mcfserver
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.rubin.app
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.samsungpass
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.samsungpassautofill
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.scloud
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.service.peoplestripe
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.smartcallprovider
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.smartsuggestions
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.stickercenter
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.visionintelligence
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.sec.android.app.samsungapps
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.sec.android.daemonapp
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.sec.android.diagmonagent
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.sec.android.easyMover
+adb -s 192.168.31.2:5555 shell pm enable --user 0 com.sec.android.sdhms

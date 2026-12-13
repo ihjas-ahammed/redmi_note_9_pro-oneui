@@ -1,0 +1,143 @@
+{
+ "name": "Dot Grid",
+ "elements": [
+  {
+   "type": "image",
+   "image": "png/bg.png",
+   "x": 0,
+   "y": 0
+  },
+  {
+   "type": "number",
+   "source": "hour",
+   "digits": [
+    "png/big_0.png",
+    "png/big_1.png",
+    "png/big_2.png",
+    "png/big_3.png",
+    "png/big_4.png",
+    "png/big_5.png",
+    "png/big_6.png",
+    "png/big_7.png",
+    "png/big_8.png",
+    "png/big_9.png"
+   ],
+   "x": 65,
+   "y": 143,
+   "length": 2
+  },
+  {
+   "type": "number",
+   "source": "minute",
+   "digits": [
+    "png/big_0.png",
+    "png/big_1.png",
+    "png/big_2.png",
+    "png/big_3.png",
+    "png/big_4.png",
+    "png/big_5.png",
+    "png/big_6.png",
+    "png/big_7.png",
+    "png/big_8.png",
+    "png/big_9.png"
+   ],
+   "x": 254,
+   "y": 143,
+   "length": 2
+  },
+  {
+   "type": "image",
+   "source": "weekday",
+   "images": [
+    "png/wd_0.png",
+    "png/wd_1.png",
+    "png/wd_2.png",
+    "png/wd_3.png",
+    "png/wd_4.png",
+    "png/wd_5.png",
+    "png/wd_6.png"
+   ],
+   "x": 150,
+   "y": 284
+  },
+  {
+   "type": "number",
+   "source": "day",
+   "digits": [
+    "png/red_0.png",
+    "png/red_1.png",
+    "png/red_2.png",
+    "png/red_3.png",
+    "png/red_4.png",
+    "png/red_5.png",
+    "png/red_6.png",
+    "png/red_7.png",
+    "png/red_8.png",
+    "png/red_9.png"
+   ],
+   "x": 250,
+   "y": 284,
+   "length": 2
+  },
+  {
+   "type": "number",
+   "source": "battery",
+   "digits": [
+    "png/small_0.png",
+    "png/small_1.png",
+    "png/small_2.png",
+    "png/small_3.png",
+    "png/small_4.png",
+    "png/small_5.png",
+    "png/small_6.png",
+    "png/small_7.png",
+    "png/small_8.png",
+    "png/small_9.png"
+   ],
+   "x": 88,
+   "y": 378,
+   "length": 3,
+   "zero_pad": false
+  },
+  {
+   "type": "number",
+   "source": "steps",
+   "digits": [
+    "png/small_0.png",
+    "png/small_1.png",
+    "png/small_2.png",
+    "png/small_3.png",
+    "png/small_4.png",
+    "png/small_5.png",
+    "png/small_6.png",
+    "png/small_7.png",
+    "png/small_8.png",
+    "png/small_9.png"
+   ],
+   "x": 166,
+   "y": 378,
+   "length": 5,
+   "zero_pad": false
+  },
+  {
+   "type": "number",
+   "source": "heart_rate",
+   "digits": [
+    "png/small_0.png",
+    "png/small_1.png",
+    "png/small_2.png",
+    "png/small_3.png",
+    "png/small_4.png",
+    "png/small_5.png",
+    "png/small_6.png",
+    "png/small_7.png",
+    "png/small_8.png",
+    "png/small_9.png"
+   ],
+   "x": 298,
+   "y": 378,
+   "length": 3,
+   "zero_pad": false
+  }
+ ]
+}

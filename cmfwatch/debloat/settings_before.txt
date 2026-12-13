@@ -1,0 +1,6 @@
+global window_animation_scale=0.5
+global transition_animation_scale=0.5
+global animator_duration_scale=0.5
+secure edge_enable=0 global edge_enable=null system edge_enable=null
+system aod_mode=0 aod_tap_to_show=1 secure aod=null
+pkgs cocktailbar: 
