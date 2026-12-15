@@ -268,8 +268,7 @@ public final class Root {
     }
 
     /** run <name> [delaySeconds]: [delay], open the app, play at the saved speed, then optionally close the app. */
-    static void run(String name, int delay, boolean deferSleep) throws Exception {
-        Properties m = meta(name);
+    static void run(String name, int delay, boolean deferSleep, Properties m) throws Exception {
         long t0 = System.currentTimeMillis();
         if (deferSleep && session == null && Handoff.request(name).exists()) {
             // A local run is waiting for this code. Do not repeat its gestures.
@@ -300,7 +299,7 @@ public final class Root {
                         + "dev.local.macros.Root linked " + name + " " + token
                         + " >/data/local/tmp/tm-linked.log 2>&1 </dev/null & sleep 0.25");
             }
-            System.out.println("Watch connected");
+            System.out.println(recorder ? "Watch Recorder connected" : "Watch connected");
             return;
         }
         if (Miles.enabled(m)) {
@@ -427,13 +426,15 @@ public final class Root {
     public static void main(String[] a) throws Exception {
         if (a.length >= 2 && (a[0].equals("record") || a[0].equals("take"))) record(a[1], a[0].equals("take"));
         else if (a.length >= 2 && (a[0].equals("run") || a[0].equals("linked"))) {
-            try (ReplayPower power = new ReplayPower()) {
+            Properties settings = meta(a[1]);
+            boolean defer = a.length > 3 && a[3].equals("defer");
+            try (ReplayPower power = new ReplayPower(defer && WatchScript.backgroundRecorder(settings))) {
                 if (a[0].equals("linked")) {
                     session = ProfileReset.flag(a[2]);
                     if (!session.exists()) throw new IOException("Watch link closed");
-                    try { run(a[1], 0, true); }
+                    try { run(a[1], 0, true, settings); }
                     finally { endSession(); }
-                } else run(a[1], a.length > 2 ? Integer.parseInt(a[2]) : 0, a.length > 3 && a[3].equals("defer"));
+                } else run(a[1], a.length > 2 ? Integer.parseInt(a[2]) : 0, defer, settings);
             } catch (Exception e) {
                 System.out.println("Macro stopped: " + e.getMessage());
             }

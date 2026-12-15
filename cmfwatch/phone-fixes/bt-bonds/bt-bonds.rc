@@ -1,0 +1,3 @@
+# init.rc has activated the APEXes and mounted /data by this point.
+on post-fs-data && property:ro.product.device=curtana && property:ro.build.version.incremental=S911USQU8GZIF
+    exec - root root -- /system/bin/sh /vendor/odm/etc/bt-bonds.sh

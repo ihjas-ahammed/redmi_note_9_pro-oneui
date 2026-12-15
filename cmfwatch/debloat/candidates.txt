@@ -39,7 +39,6 @@ com.samsung.android.tvplus
 com.samsung.android.app.tips
 com.samsung.android.wellbeing
 com.samsung.android.app.watchmanagerstub
-com.samsung.android.app.dressroom
 com.samsung.android.livestickers
 com.samsung.android.mdx
 com.microsoft.appmanager

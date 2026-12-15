@@ -1,4 +1,3 @@
-com.samsung.android.app.dressroom
 com.samsung.android.app.notes
 com.samsung.android.app.reminder
 com.samsung.android.app.routines

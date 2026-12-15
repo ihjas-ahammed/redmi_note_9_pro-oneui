@@ -35,6 +35,8 @@ public final class Dark {
     static final class Session {
         final String id = Long.toString(System.currentTimeMillis());
         void release() { signal("release"); }
+        // After a background recorder handoff the CPU lock belongs to the service.
+        void recordedInBackground() { signal("background"); }
         void abort() { signal("abort"); }
         private void signal(String what) {
             new Thread(() -> {
@@ -118,7 +120,9 @@ public final class Dark {
     /** A watch session (Tap Macros helper, Miles, Watch Recorder) still needs Android awake. */
     static boolean busy() {
         String[] macros = new File("/data/data/dev.local.macros/files/").list();
-        if (macros != null) for (String f : macros) if (f.startsWith("macro-")) return true;
+        // A .hangup receipt can outlive a Miles session. Only live tokens keep the panel off.
+        if (macros != null) for (String f : macros)
+            if (f.matches("macro-(note-)?[0-9a-f-]{36}")) return true;
         String[] rec = new File("/data/data/dev.local.watchrecorder/files/").list();
         if (rec != null) for (String f : rec) if (f.matches("[0-9a-f-]{36}")) return true;
         return !sh("for p in $(pidof app_process app_process64); do tr '\\0' ' ' </proc/$p/cmdline; echo; done | grep 'dev.local.macros.Root'").isEmpty();
@@ -155,6 +159,7 @@ public final class Dark {
             try (FileWriter w = new FileWriter(STATE)) { w.write(a[2] + " " + a[3]); }
         }
         File release = new File(DIR + "dark-" + id + ".release"), abort = new File(DIR + "dark-" + id + ".abort");
+        File background = new File(DIR + "dark-" + id + ".background");
         log("start " + id + " " + (ui ? "ui" : "noui") + ", saved " + saved[0] + " " + saved[1]);
 
         Looper.prepareMainLooper();
@@ -185,6 +190,7 @@ public final class Dark {
                     log("panel off");
                     if (!ui && !sleepFailed) { sh("input keyevent KEYCODE_SLEEP"); sleptAt = SystemClock.elapsedRealtime(); log("sleep (no UI needed)"); }
                 }
+                if (background.exists() && releasedAt < 0) { ui = false; releasedAt = now; log("background recording"); }
                 if (release.exists() && releasedAt < 0) { releasedAt = now; log("released"); }
                 // Done: grace for the in-call UI's wake on cancel, then sleep once nothing needs the UI.
                 if (releasedAt > 0 && now - releasedAt > 2500 && now >= busyCheck) {
@@ -200,6 +206,7 @@ public final class Dark {
             } else if (pm.isInteractive() && dark) panel(2); // user or real call: show the screen
         } finally {
             restore(saved);
+            background.delete();
             release.delete();
             abort.delete();
             PID.delete();

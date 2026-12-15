@@ -1,0 +1,14 @@
+# Wait until Package Manager has loaded Samsung's signed APK.
+service cmf-shortcut-ui /system/bin/sh /vendor/odm/etc/cmf-shortcut-ui.sh
+    class late_start
+    user root
+    group root log readproc
+    seclabel u:r:su:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1 && property:ro.product.device=curtana && property:ro.build.version.incremental=S911USQU8GZIF
+    start cmf-shortcut-ui
+
+on property:init.svc.zygote=restarting
+    stop cmf-shortcut-ui

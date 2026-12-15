@@ -86,8 +86,14 @@ stalls at the beginning. A mid-song pause ends the session.
 Verified on 2026-12-13 over 202 seconds of watch playback. Spotify resumed the second song
 at 164 seconds, and pausing it released the watch link. The full 24-hour timer is untested.
 
-**Screen-off dials** (`hotspot-bridge/Dark.java`). Samsung's in-call UI wakes the phone on every
-watch dial. If the screen was off when the dial arrives, Redirect sets manual minimum brightness
+**Shortcut call UI** ([build and checks](phone-fixes/shortcut-ui/)). Call Toggles 1.2
+publishes a short-lived acknowledgement for a recognized shortcut. The phone UI
+filter uses it to decide whether to show a connecting call. The redirection app
+alone cannot prevent Samsung from presenting a call first. Samsung Phone remains
+the default dialer. Watch controls and recording notifications are independent.
+
+**Screen-off dials** (`hotspot-bridge/Dark.java`). Samsung's stock call UI can wake the phone on a
+watch dial. Dark remains a fallback. If the screen was off when the dial arrives, Redirect sets manual minimum brightness
 first (it gets the call about 470 ms before the in-call wake, and the panel lights about 550 ms
 after that), then starts a root `app_process` daemon. After each wake the daemon powers only the
 panel off (`SurfaceControl.setDisplayPowerMode` via `DisplayControl`, the scrcpy method) while
@@ -95,8 +101,10 @@ Android stays awake, so taps, accessibility and WhatsApp still work with nothing
 
 * Codes that need no UI (`1`, `00`, `000…`, toggles): panel off, then straight back to sleep.
   A re-wake within 2.5 s of its own sleep keeps it awake with the panel off instead (no fight).
-* Tap Macros codes: stays awake, panel off, until the code is released and no watch session
-  (`macro-*` flags, Watch Recorder sessions, `dev.local.macros.Root` helpers) is left, then sleeps.
+* Watch Recorder sends a background signal after dial 45 connects. The daemon
+  waits out the 2.5 s call cancellation period and lets the display sleep.
+* Other Tap Macros codes stay awake with the panel off until the code is released and no watch session
+  (`macro-*` flags, Watch Recorder sessions, `dev.local.macros.Root` helpers) is left, then the phone sleeps.
 * Brightness (mode and level) is restored at the end. A real call aborts dark mode.
 * A user power press (sleep) or a user wake (reason other than application 2, wake key 6,
   doze_stopped 19) ends it at once; pressing power once or twice always gives the screen back.
@@ -115,9 +123,11 @@ See `muse-bridge/README.md`.
 ## Phone: boot overlay (`odmfix` partition)
 
 The ROM's `/vendor/odm` is a tiny (8 MiB, ~2.4 MiB free) ext4 logical partition (`/dev/block/dm-4`, read-only).
-Init reads `*.rc` from `/vendor/odm/etc/init`. We use it for two boot-time bind mounts, both guarded to this
+Init reads `*.rc` from `/vendor/odm/etc/init`. These startup changes are limited to this
 device and build (`ro.product.device=curtana`, `ro.build.version.incremental=S911USQU8GZIF`):
 
+* [Shortcut filter](phone-fixes/shortcut-ui/) for Samsung InCallUI after boot completion.
+* [Bluetooth bond storage](phone-fixes/bt-bonds/) before the Bluetooth process starts.
 * `muse-audio.rc` - patched `audio_policy_configuration_sec.xml` (watch SCO route).
 * `sf-fix.rc` / `sf-fix.sh` - patched `libstagefright.so` (see below).
 
@@ -126,16 +136,20 @@ Write procedure: `blockdev --setrw /dev/block/dm-4; mount -o remount,rw /vendor/
 
 ## Phone: watch auto-pair (`watch-autopair/`)
 
-Samsung wipes Bluetooth bonds on reboot, and the in-app pairing needs a tap. `AutoPair.java` runs under
+The One UI port lost saved Bluetooth bonds at startup when Samsung's VaultKeeper read failed.
+A [Bluetooth storage fix](phone-fixes/bt-bonds/) was installed on Dec 14 for the next normal boot.
+Reboot persistence and pairing a second device are still unverified. AutoPair remains the fallback.
+
+The in-app pairing needs a tap. `AutoPair.java` runs under
 `app_process` as root, drops to uid 1000, calls `createBond()` and confirms the pending request with
 `setPairingConfirmation(true)` (Samsung's own dialog is bypassed). `autopair.rc` starts `autopair.sh` once
-`sys.boot_completed=1`; it waits 20 s and retries for ~15 min. The watch MAC is stored on the phone only, in
+`sys.boot_completed=1`; it waits 20 s and retries with increasing delays capped at 10 min. The watch MAC is stored on the phone only, in
 `/vendor/odm/etc/autopair.mac`. Install: `bash build.sh && ./install.sh <MAC>` (backs up `odmfix` first).
 Verified: pair as root, then a cold reboot re-paired by itself. Undo: rename `autopair.rc` on `odmfix`.
 
 ## Phone: Tap Macros (`tap-macros/`)
 
-Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 4.7 opens on
+Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 4.8.2 opens on
 **Macros**. Tap **+ New** to choose a starting app and record. Use **Stop & save** on the floating
 control to finish. The recorder drops the last contact so the Stop tap is excluded. Each card
 has playback and audio controls. Edit the dial code or delete a recording in **Settings**.
@@ -284,10 +298,17 @@ screen-off preferences apply after playback ends.
 ### Watch Recorder
 
 Dial **45** on the CMF after confirming the Watch Recorder card in Tap Macros.
-Mute to pause, unmute to resume, hang up to save. The phone app also offers
-Pause and Stop & save. Leaving the visible recording activity stops capture.
+Mute to pause, unmute to resume, hang up to save. Watch Recorder 1.4 uses
+a private microphone foreground service. Its silent notification shows elapsed
+recording time and offers Pause, Resume and Stop & save. Tap the notification
+to open the library. Switching apps, locking the phone or closing the library
+does not request a stop. A notification confirms the save or reports an error.
 Files appear under **Recordings / Voice Recorder** as mono 16 kHz AAC in M4A.
-The app needs mic permission and has no network permission. It shares the
+Tap a recording to play it. Open **⋮** beside the clip to **Share** it with
+an app you choose or **Delete** it permanently after confirming the filename.
+The library refreshes the watch playback codes after deletion.
+
+The app requires microphone and notification permissions and has no network permission. It shares the
 source files `LocalLink.java` and `Mute.java` with Tap Macros. Each APK includes
 its own copy. Other scripts work without the recorder APK installed.
 
@@ -308,6 +329,10 @@ disconnects or you leave the playback screen.
 
 Build from the repository root with `bash watch-recorder/build.sh` and
 `bash tap-macros/build.sh`. Install each signed APK with `adb install -r`.
+Use Tap Macros 4.8.2 and Call Toggles 1.2 with Watch Recorder 1.4. The root
+helper starts the microphone service from the watch dial and holds only a CPU
+wake lock for that handoff. Watch Recorder holds its own CPU lock until it
+finishes saving. The CMF communication route is required throughout capture.
 The apps use the existing Call Toggles role and root ADB setup on this phone.
 After a local session, the helper waits for the phone to become idle, then
 reconnects only the CMF Calls profile to clear a stuck call screen. See the
@@ -365,7 +390,8 @@ Tap Macros (shell's own `cmd notification post` is silently dropped on this ROM,
   zygote. **Confirmed working** and verified across a cold reboot.
 * **SSRM popup** (`phone-fixes/ssrm-warning`). Root cause found (S23 thermal policy lacks `<levels>` on this SoC); no safe
   switch exists. Cosmetic, once per boot.
-* **Debloat** (`debloat/`). 30 Samsung packages disabled earlier plus 20 more (Knox x13, Samsung Pay framework and
+* **Debloat** (`debloat/`). Keep DressRoom (`com.samsung.android.app.dressroom`) enabled for Wallpaper and style in both Settings and One UI Home.
+  The first disable list now has 29 entries plus 20 more in the second (Knox x13, Samsung Pay framework and
   cold wallet, Samsung Pass `authfw`, Secure Folder, Bixby on-device/Vision, analytics agent). Kept: Samsung Account
   and `mobileservice`. Animations were already 0.5x; Edge panel and AOD already off. Undo: `debloat/revert.sh`,
   `debloat/revert2.sh`. SDHMS cannot be disabled (package protection re-enables it).

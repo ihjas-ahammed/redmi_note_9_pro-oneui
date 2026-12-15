@@ -19,10 +19,11 @@ final class ReplayPower implements AutoCloseable {
         return system;
     }
 
-    ReplayPower() throws Exception {
+    ReplayPower(boolean background) throws Exception {
         PowerManager pm = context().getSystemService(PowerManager.class);
-        lock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE,
-                "TapMacros:Playback");
+        int flags = background ? PowerManager.PARTIAL_WAKE_LOCK
+                : PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE;
+        lock = pm.newWakeLock(flags, background ? "TapMacros:WatchRecorder" : "TapMacros:Playback");
         lock.acquire();
     }
 

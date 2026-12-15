@@ -13,6 +13,7 @@ import java.io.IOException;
 public final class LocalLink extends ConnectionService {
     private static volatile Session current;
     private abstract static class Session extends Connection {
+        String owner;
         abstract void finish(boolean hangup);
         @Override public void onDisconnect() { finish(true); }
         @Override public void onReject() { finish(false); }
@@ -78,6 +79,7 @@ public final class LocalLink extends ConnectionService {
                 destroy();
             }
         };
+        link.owner = token;
         current = link;
         link.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
         link.setConnectionCapabilities(Connection.CAPABILITY_MUTE);
@@ -113,6 +115,17 @@ public final class LocalLink extends ConnectionService {
             }
         });
         return link;
+    }
+
+    // A recording may still be publishing when another watch call starts.
+    static boolean ready(Context c, String token) {
+        Session link = current;
+        return link != null && token.equals(link.owner) && ready(c) && link == current;
+    }
+
+    static void stop(String token) {
+        if (token.equals(pending)) pending = null;
+        if (current != null && token.equals(current.owner)) current.finish(false);
     }
 
     public static void stop() {

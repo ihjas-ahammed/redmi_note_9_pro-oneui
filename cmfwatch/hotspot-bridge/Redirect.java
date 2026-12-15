@@ -36,7 +36,9 @@ public class Redirect extends CallRedirectionService {
     static final String MACROS="/data/data/dev.local.macros/files/macros";
     /** Name of the macro whose dial code is {code} (empty output if none). */
     static String lookup(String code){
-        return "for f in "+MACROS+"/*.meta; do [ -f \"$f\" ] && grep -qx 'number="+code+"' \"$f\" && { basename \"$f\" .meta; break; }; done";
+        // One grep process for all scripts, even on a cold watch dial.
+        return "f=$(grep -l -x 'number="+code+"' "+MACROS+"/*.meta 2>/dev/null | head -n 1); "
+            +"[ -n \"$f\" ] && basename \"$f\" .meta";
     }
     static String runMacro(String name){
         return "CLASSPATH=$(pm path dev.local.macros | cut -d: -f2) app_process /system/bin dev.local.macros.Root run '"+name+"' 0 defer";
@@ -73,9 +75,13 @@ public class Redirect extends CallRedirectionService {
     }
 
     @Override public void onPlaceCall(Uri handle,PhoneAccountHandle account,boolean interactive){
+        final long received = android.os.SystemClock.elapsedRealtime();
         final Context c=getApplicationContext();
         final String cmd=commandFor(handle,c.getApplicationInfo().sourceDir);
         final String dialled=cmd==null?macroCode(handle):null;
+        if (cmd != null) ShortcutStatus.accepted(handle.getSchemeSpecificPart(), received);
+        else if (dialled != null && (dialled.equals("1") || dialled.startsWith("00")))
+            ShortcutStatus.accepted(dialled, received);
         // Screen off before the dial: keep it dark (Dark.java). Tap Macros codes may need the UI.
         final boolean ui=dialled!=null&&!"1".equals(dialled)&&!dialled.startsWith("00");
         final Dark.Session dark=(cmd!=null||dialled!=null)?Dark.begin(c,ui):null;
@@ -136,10 +142,16 @@ public class Redirect extends CallRedirectionService {
                 String name="",msg;
                 try{ name=AdbShell.run(lookup(code),8000).trim().replaceAll("[^A-Za-z0-9_-]",""); }catch(Exception e){ Log.w("Hotspot123","lookup failed: "+e); }
                 if(name.isEmpty()){ if(dark!=null) dark.abort(); new Handler(Looper.getMainLooper()).post(this::placeCallUnmodified); return; }
+                ShortcutStatus.accepted(code, received);
                 try{ msg=AdbShell.run(runMacro(name),300000); }
                 catch(Exception e){ msg="Macro failed: "+e; }
                 Log.w("Hotspot123","macro "+name+": "+msg);
-                cancelCall(); if(dark!=null) dark.release();
+                cancelCall();
+                if (msg.contains("Watch Recorder connected")) {
+                    if (dark != null) dark.recordedInBackground();
+                    return; // The recorder notification owns feedback. No toast over the current app.
+                }
+                if(dark!=null) dark.release();
                 if(msg.contains("screenoff-pending")){
                     // ending the call wakes the screen; sleep it afterwards
                     try{ Thread.sleep(500); AdbShell.run("input keyevent KEYCODE_SLEEP"); }catch(Exception e){ Log.w("Hotspot123","screen off failed: "+e); }

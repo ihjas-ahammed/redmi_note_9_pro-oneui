@@ -13,6 +13,17 @@ final class WatchScript {
         return "1".equals(m.getProperty(PLAYBACK)) && code.matches("45[0-9]") ? code.charAt(2) - '0' : -1;
     }
 
+    static boolean backgroundRecorder(Properties m) {
+        return isScript(m) && "1".equals(m.getProperty(RECORDER)) && playbackSlot(m) < 0;
+    }
+
+    static String launchCommand(boolean recorder, int slot) {
+        if (recorder && slot < 0)
+            return "am start-foreground-service --user 0 -n dev.local.watchrecorder/.Recording";
+        String activity = slot >= 0 ? "dev.local.watchrecorder/.Playback" : "dev.local.macros/.LinkStart";
+        return "am start -W -f 0x10008000 -n " + activity;
+    }
+
     static final String KIND = "script";
     static final String LINK_VOLUME = "linkvolume";
     enum Action {

@@ -1,6 +1,5 @@
 #!/bin/bash
 # Re-enable everything that debloat disabled
-adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.dressroom
 adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.notes
 adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.reminder
 adb -s 192.168.31.2:5555 shell pm enable --user 0 com.samsung.android.app.routines
