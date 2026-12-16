@@ -1,0 +1,3 @@
+# Sorted after bt-bonds.rc in the same init directory. The script verifies both inputs.
+on post-fs-data && property:ro.product.device=curtana && property:ro.build.version.incremental=S911USQU8GZIF
+    exec - root root -- /system/bin/sh /vendor/odm/etc/bt-audio.sh

@@ -16,7 +16,17 @@ public final class MilesTest {
         m.setProperty(Miles.KEY, "123@bot");
         if (!Miles.enabled(m) || !"123@bot".equals(Miles.address(m))) throw new AssertionError();
         if (!Miles.voice(m)) throw new AssertionError("Voice clips are the default");
+        if (!WatchScript.backgroundRecorder(m) || !WatchScript.launchCommand(false, -1, Miles.voice(m))
+                .equals("am start-foreground-service --user 0 -n dev.local.macros/.MilesAudio"))
+            throw new AssertionError("Voice notes must run without a window");
+        for (int flags = 0; flags < 16; flags++) {
+            boolean publish = Miles.canPublish((flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0,
+                    (flags & 8) != 0 ? 700 : 699);
+            if (publish != (flags == 13)) throw new AssertionError("Unsafe audio release " + flags);
+        }
         m.setProperty(Miles.TEXT, "1");
+        if (WatchScript.backgroundRecorder(m) || !WatchScript.launchCommand(false, -1, Miles.voice(m))
+                .endsWith(".LinkStart")) throw new AssertionError("Keep optional typed dictation");
         if (Miles.voice(m)) throw new AssertionError("milestext=1 keeps typed dictation");
         m.remove(Miles.TEXT);
         for (String ok : new String[]{"macro-note-1.ogg", "a-b.m4a"})

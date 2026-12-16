@@ -86,16 +86,15 @@ stalls at the beginning. A mid-song pause ends the session.
 Verified on 2026-12-13 over 202 seconds of watch playback. Spotify resumed the second song
 at 164 seconds, and pausing it released the watch link. The full 24-hour timer is untested.
 
-**Shortcut call UI** ([build and checks](phone-fixes/shortcut-ui/)). Call Toggles 1.2
+**Shortcut call UI** ([build and checks](phone-fixes/shortcut-ui/)). Call Toggles 1.3
 publishes a short-lived acknowledgement for a recognized shortcut. The phone UI
 filter uses it to decide whether to show a connecting call. The redirection app
 alone cannot prevent Samsung from presenting a call first. Samsung Phone remains
 the default dialer. Watch controls and recording notifications are independent.
 
 **Screen-off dials** (`hotspot-bridge/Dark.java`). Samsung's stock call UI can wake the phone on a
-watch dial. Dark remains a fallback. If the screen was off when the dial arrives, Redirect sets manual minimum brightness
-first (it gets the call about 470 ms before the in-call wake, and the panel lights about 550 ms
-after that), then starts a root `app_process` daemon. After each wake the daemon powers only the
+watch dial. If the screen was off, Redirect starts a root helper without changing the
+brightness level or automatic brightness mode. After an app wake the helper powers only the
 panel off (`SurfaceControl.setDisplayPowerMode` via `DisplayControl`, the scrcpy method) while
 Android stays awake, so taps, accessibility and WhatsApp still work with nothing lit.
 
@@ -105,15 +104,14 @@ Android stays awake, so taps, accessibility and WhatsApp still work with nothing
   waits out the 2.5 s call cancellation period and lets the display sleep.
 * Other Tap Macros codes stay awake with the panel off until the code is released and no watch session
   (`macro-*` flags, Watch Recorder sessions, `dev.local.macros.Root` helpers) is left, then the phone sleeps.
-* Brightness (mode and level) is restored at the end. A real call aborts dark mode.
+* A real call aborts dark mode. A user wake returns control of the display.
 * A user power press (sleep) or a user wake (reason other than application 2, wake key 6,
   doze_stopped 19) ends it at once; pressing power once or twice always gives the screen back.
   Hard limit 2 h. Log: `/data/local/tmp/dark.log`. Test without the watch:
   `CLASSPATH=$(pm path dev.local.hotspot | cut -d: -f2) app_process /system/bin dev.local.hotspot.Dark probe`.
 
 Measured 13 Dec 2026: about 474 mA with the panel on vs 215–243 mA awake with the panel off.
-Dry runs (ui, noui, power-button exit) and a real watch dial (`start … ui`, `panel off`,
-`released`, `end: done`, brightness restored) passed.
+On Dec 16 both release and background handoff tests kept the display asleep and brightness unchanged.
 
 **Muse Watch** (`muse-bridge`): accessibility-service bridge that opens the watch as the communication device,
 and with `watch_mic_mode` only opens the mic route (no call, no recording by us). The generic Bluetooth SCO
@@ -127,6 +125,7 @@ Init reads `*.rc` from `/vendor/odm/etc/init`. These startup changes are limited
 device and build (`ro.product.device=curtana`, `ro.build.version.incremental=S911USQU8GZIF`):
 
 * [Shortcut filter](phone-fixes/shortcut-ui/) for Samsung InCallUI after boot completion.
+* [Bluetooth stereo audio](phone-fixes/bt-audio/) uses the Redmi software audio provider for earbuds.
 * [Bluetooth bond storage](phone-fixes/bt-bonds/) before the Bluetooth process starts.
 * `muse-audio.rc` - patched `audio_policy_configuration_sec.xml` (watch SCO route).
 * `sf-fix.rc` / `sf-fix.sh` - patched `libstagefright.so` (see below).
@@ -137,8 +136,8 @@ Write procedure: `blockdev --setrw /dev/block/dm-4; mount -o remount,rw /vendor/
 ## Phone: watch auto-pair (`watch-autopair/`)
 
 The One UI port lost saved Bluetooth bonds at startup when Samsung's VaultKeeper read failed.
-A [Bluetooth storage fix](phone-fixes/bt-bonds/) was installed on Dec 14 for the next normal boot.
-Reboot persistence and pairing a second device are still unverified. AutoPair remains the fallback.
+The [Bluetooth storage fix](phone-fixes/bt-bonds/) was mounted on Dec 16. AutoPair remains the fallback.
+The [stereo audio fix](phone-fixes/bt-audio/) was verified with music playing on earbuds and both watch links connected on Dec 16. Boot scripts reproduced the working files in isolation. A full reboot still needs verification.
 
 The in-app pairing needs a tap. `AutoPair.java` runs under
 `app_process` as root, drops to uid 1000, calls `createBond()` and confirms the pending request with
@@ -149,7 +148,7 @@ Verified: pair as root, then a cold reboot re-paired by itself. Undo: rename `au
 
 ## Phone: Tap Macros (`tap-macros/`)
 
-Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 4.8.2 opens on
+Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 4.10 opens on
 **Macros**. Tap **+ New** to choose a starting app and record. Use **Stop & save** on the floating
 control to finish. The recorder drops the last contact so the Stop tap is excluded. Each card
 has playback and audio controls. Edit the dial code or delete a recording in **Settings**.
@@ -170,11 +169,13 @@ for the first sound, or waits for 2.5 continuous seconds of inactivity after det
 Only then do auto-close, call cancellation and deferred screen-off run. Continuous playback
 can hold the link until paused or until the Telecom deadline approaches.
 
-### Miles voice clip (4.8.1, default)
+### Miles voice clip (4.10, default)
 
-Dial **35** from the CMF with the phone unlocked. When the phone shows
-**Miles · Recording 0:00**, speak, then hang up. `MilesAudio.java` (in `LinkStart`)
-records the CMF input during the self-managed local call, like Watch Recorder,
+Dial **35** from the CMF. The phone can stay asleep while recording. Wait for
+**Miles · Recording** in the silent notification, speak, then hang up to send one
+clip. Tap **Discard** before hang-up to cancel. Allow microphone and notification
+access for Tap Macros. The phone must be unlocked for WhatsApp sharing.
+The private `MilesAudio` foreground service records the CMF mic during a local call
 and encodes Opus in Ogg with `MilesClip.java` (AAC/M4A fallback). After hang-up
 the helper (`Miles.run`) waits for `files/miles/<token>.ogg`, starts the
 non-exported `MilesShare` activity, which shares the clip to WhatsApp's
@@ -329,7 +330,7 @@ disconnects or you leave the playback screen.
 
 Build from the repository root with `bash watch-recorder/build.sh` and
 `bash tap-macros/build.sh`. Install each signed APK with `adb install -r`.
-Use Tap Macros 4.8.2 and Call Toggles 1.2 with Watch Recorder 1.4. The root
+Use Tap Macros 4.10 and Call Toggles 1.3 with Watch Recorder 1.4. The root
 helper starts the microphone service from the watch dial and holds only a CPU
 wake lock for that handoff. Watch Recorder holds its own CPU lock until it
 finishes saving. The CMF communication route is required throughout capture.
@@ -451,5 +452,6 @@ the new watchdog stack and renderer service name with the Chrome failure above b
 | Chrome renderer | Remove only `--javaless-renderers=disable` from `/data/local/chrome-command-line` (delete the file if otherwise unchanged), then restart Chrome. This can bring back the watchdog failure. |
 | Patched `boot` | Reflash the saved original `boot` image from OrangeFox (`dd` to `/dev/block/by-name/boot`). |
 | `sf-fix` | Rename `sf-fix.rc` on `odmfix`, reboot. |
+| `bt-software-audio` | [Disable only the stereo overlay](phone-fixes/bt-audio/#rollback) and reboot. |
 | `muse-audio` | Rename `muse-audio.rc` on `odmfix`, reboot. |
 | Disabled packages | `debloat/revert.sh`, `debloat/revert2.sh`. |

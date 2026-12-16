@@ -299,7 +299,7 @@ public final class Root {
                         + "dev.local.macros.Root linked " + name + " " + token
                         + " >/data/local/tmp/tm-linked.log 2>&1 </dev/null & sleep 0.25");
             }
-            System.out.println(recorder ? "Watch Recorder connected" : "Watch connected");
+            System.out.println(recorder ? "Watch Recorder connected" : Miles.voice(m) ? "Miles recording connected" : "Watch connected");
             return;
         }
         if (Miles.enabled(m)) {
@@ -428,7 +428,7 @@ public final class Root {
         else if (a.length >= 2 && (a[0].equals("run") || a[0].equals("linked"))) {
             Properties settings = meta(a[1]);
             boolean defer = a.length > 3 && a[3].equals("defer");
-            try (ReplayPower power = new ReplayPower(defer && WatchScript.backgroundRecorder(settings))) {
+            try (ReplayPower power = new ReplayPower((defer || a[0].equals("linked")) && WatchScript.backgroundRecorder(settings))) {
                 if (a[0].equals("linked")) {
                     session = ProfileReset.flag(a[2]);
                     if (!session.exists()) throw new IOException("Watch link closed");

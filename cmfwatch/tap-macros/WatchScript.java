@@ -14,12 +14,13 @@ final class WatchScript {
     }
 
     static boolean backgroundRecorder(Properties m) {
-        return isScript(m) && "1".equals(m.getProperty(RECORDER)) && playbackSlot(m) < 0;
+        return playbackSlot(m) < 0 && (Miles.voice(m) || (isScript(m) && "1".equals(m.getProperty(RECORDER))));
     }
 
-    static String launchCommand(boolean recorder, int slot) {
-        if (recorder && slot < 0)
-            return "am start-foreground-service --user 0 -n dev.local.watchrecorder/.Recording";
+    static String launchCommand(boolean recorder, int slot, boolean voice) {
+        if (slot < 0 && (recorder || voice))
+            return "am start-foreground-service --user 0 -n " + (recorder
+                    ? "dev.local.watchrecorder/.Recording" : "dev.local.macros/.MilesAudio");
         String activity = slot >= 0 ? "dev.local.watchrecorder/.Playback" : "dev.local.macros/.LinkStart";
         return "am start -W -f 0x10008000 -n " + activity;
     }

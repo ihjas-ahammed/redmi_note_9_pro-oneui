@@ -17,9 +17,9 @@ public final class WatchScriptTest {
         check(!WatchScript.backgroundRecorder(recorder));
         recorder.setProperty(WatchScript.RECORDER, "1");
         check(WatchScript.backgroundRecorder(recorder));
-        check(WatchScript.launchCommand(true, -1).equals(
+        check(WatchScript.launchCommand(true, -1, false).equals(
                 "am start-foreground-service --user 0 -n dev.local.watchrecorder/.Recording"));
-        check(WatchScript.launchCommand(false, -1).endsWith("dev.local.macros/.LinkStart"));
+        check(WatchScript.launchCommand(false, -1, false).endsWith("dev.local.macros/.LinkStart"));
         Properties playback = new Properties();
         playback.setProperty("number", "450");
         check(WatchScript.playbackSlot(playback) == -1);
@@ -28,7 +28,7 @@ public final class WatchScriptTest {
             playback.setProperty("number", "45" + i);
             check(WatchScript.playbackSlot(playback) == i);
             check(!WatchScript.backgroundRecorder(playback));
-            check(WatchScript.launchCommand(true, i).endsWith("dev.local.watchrecorder/.Playback"));
+            check(WatchScript.launchCommand(true, i, false).endsWith("dev.local.watchrecorder/.Playback"));
         }
         for (String code : new String[]{"45", "449", "460", "4500", "45_", ""}) {
             playback.setProperty("number", code);

@@ -118,12 +118,12 @@ public final class LocalLink extends ConnectionService {
     }
 
     // A recording may still be publishing when another watch call starts.
-    static boolean ready(Context c, String token) {
+    public static boolean ready(Context c, String token) {
         Session link = current;
         return link != null && token.equals(link.owner) && ready(c) && link == current;
     }
 
-    static void stop(String token) {
+    public static void stop(String token) {
         if (token.equals(pending)) pending = null;
         if (current != null && token.equals(current.owner)) current.finish(false);
     }

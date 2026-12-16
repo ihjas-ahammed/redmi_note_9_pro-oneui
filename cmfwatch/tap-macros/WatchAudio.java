@@ -71,8 +71,8 @@ final class WatchAudio implements AutoCloseable {
             String token = (recorder ? "" : note ? "macro-note-" : "macro-") + java.util.UUID.randomUUID();
             java.io.File flag = ProfileReset.flag(token);
             java.io.File empty = new java.io.File(flag + ".empty");
-            String result = Root.sh(WatchScript.launchCommand(recorder, slot) + " --es token " + token
-                    + " --ez mute " + mute + " --ez voice " + voice + " --ei slot " + slot);
+            String result = Root.sh(WatchScript.launchCommand(recorder, slot, voice) + " --es token " + token
+                    + " --ez mute " + mute + " --ei slot " + slot);
             if (result.contains("Error") || result.contains("Exception")) {
                 Log.e(TAG, "Watch launch failed: " + result);
                 throw new IOException("Cannot start watch session");

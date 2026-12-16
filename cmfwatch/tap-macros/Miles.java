@@ -25,6 +25,10 @@ final class Miles implements AutoCloseable {
     static boolean enabled(Properties m) { return m.containsKey(KEY); }
     static boolean voice(Properties m) { return enabled(m) && !"1".equals(m.getProperty(TEXT)); }
 
+    static boolean canPublish(boolean hangup, boolean cancelled, boolean sound, long millis) {
+        return hangup && !cancelled && sound && millis >= 700;
+    }
+
     static String address(Properties m) throws IOException {
         String jid = m.getProperty(KEY, "");
         if (!jid.matches("[0-9]{1,20}@bot")) throw new IOException("Invalid Miles address");
@@ -155,7 +159,7 @@ final class Miles implements AutoCloseable {
         }
     }
 
-    /** The clip LinkStart finished for this session, or null. */
+    /** The clip MilesAudio finished for this session, or null. */
     static File clip(String token) {
         for (String ext : new String[]{".ogg", ".m4a"}) {
             File f = new File("/data/data/dev.local.macros/files/miles/" + token + ext);
@@ -225,7 +229,8 @@ final class Miles implements AutoCloseable {
                 long wait = now()+10000;
                 File clip = null;
                 while ((clip = clip(session.getName())) == null && now()<wait) Thread.sleep(60);
-                if (clip == null) throw new IOException("No voice clip recorded");
+                if (clip == null || Root.STOP.exists() || !hangup.exists())
+                    throw new IOException("No voice clip recorded or session stopped");
                 System.out.println("Voice clip " + clip.length()/1024 + " KB");
                 try (Miles miles = new Miles()) { miles.share(m, clip); }
                 return;

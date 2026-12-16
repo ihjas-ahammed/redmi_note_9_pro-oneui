@@ -152,6 +152,9 @@ public class Redirect extends CallRedirectionService {
                     return; // The recorder notification owns feedback. No toast over the current app.
                 }
                 if(dark!=null) dark.release();
+                // The notification owns capture. Keep Dark watching for the
+                // helper's WhatsApp wake after hang-up, without a connection toast.
+                if (msg.contains("Miles recording connected")) return;
                 if(msg.contains("screenoff-pending")){
                     // ending the call wakes the screen; sleep it afterwards
                     try{ Thread.sleep(500); AdbShell.run("input keyevent KEYCODE_SLEEP"); }catch(Exception e){ Log.w("Hotspot123","screen off failed: "+e); }
