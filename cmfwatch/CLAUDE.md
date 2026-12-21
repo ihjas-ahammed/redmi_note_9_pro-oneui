@@ -6,6 +6,7 @@ Build `.bin` watchfaces ourselves and install them with the **reCMF** app (dev.r
 Nothing X and Gadgetbridge are disabled on the phone. Only one app can talk to the watch at a time.
 
 ## Working rules (from the user)
+- When the user says **save**, commit the current task's changes here, then sync that commit's changes into `cmfwatch/` in `~/redmi_note_9_pro-oneui`, commit there and push `origin/main` to `https://github.com/ihjas-ahammed/redmi_note_9_pro-oneui.git`. The two repositories have separate histories. Fetch first, preserve unrelated edits in both checkouts, check the staged diff for private data and verify the remote commit after pushing.
 - The user does the taps on the phone and watch themselves ("just make me do it"). We build and push files.
 - Show a preview and wait for the user's OK before building or pushing a final `.bin`.
 - Save previews to `~/Downloads/` and to the phone's `/sdcard/Download/`.

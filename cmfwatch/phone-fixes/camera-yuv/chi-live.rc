@@ -1,0 +1,3 @@
+# Mount the verified CHI copy before the camera provider starts.
+on post-fs && property:ro.product.device=curtana && property:ro.build.version.incremental=S911USQU8GZIF
+    exec - root root -- /system/bin/sh /vendor/odm/etc/chi-live.sh

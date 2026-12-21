@@ -386,9 +386,12 @@ Tap Macros (shell's own `cmd notification post` is silently dropped on this ROM,
 
 ## Phone: fixes
 
-* **WhatsApp voice/video crash** (`phone-fixes/stagefright-fread`). Samsung's `ACodec::reconfigEncoder4OtherApps`
-  reads 512 bytes into a 255-byte buffer; FORTIFY aborts the app. One-instruction patch, applied at boot before
-  zygote. **Confirmed working** and verified across a cold reboot.
+* **WhatsApp “Can't capture video”** ([stagefright-fread](phone-fixes/stagefright-fread/)). Bound the
+  Samsung AVC encoder's read in both 64-bit apps and the 32-bit media service. Recording and playback
+  worked on the live phone.
+* **Gemini Live freezes** ([camera-yuv](phone-fixes/camera-yuv/)). Route a preview paired with a
+  1920-wide YUV reader through the live video pipeline. Both cameras worked in Gemini. The Dec 21
+  changes passed an isolated startup rehearsal. Run `bash phone-fixes/check-video.sh` after reboot.
 * **SSRM popup** (`phone-fixes/ssrm-warning`). Root cause found (S23 thermal policy lacks `<levels>` on this SoC); no safe
   switch exists. Cosmetic, once per boot.
 * **Debloat** (`debloat/`). Keep DressRoom (`com.samsung.android.app.dressroom`) enabled for Wallpaper and style in both Settings and One UI Home.
