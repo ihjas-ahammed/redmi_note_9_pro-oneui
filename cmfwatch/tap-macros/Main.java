@@ -56,7 +56,9 @@ public class Main extends Activity {
     }
 
     static final int SURFACE = 0xFF292B30, INK = 0xFF10251B;
-    LinearLayout library, replies;
+    LinearLayout library, replies, keys;
+    TextView keysTab;
+    final KeyPanel keyPanel = new KeyPanel(this);
     TextView macrosTab, repliesTab, libraryTitle;
     ScrollView page;
 
@@ -138,11 +140,14 @@ public class Main extends Activity {
         return s;
     }
 
-    void selectPage(boolean showReplies) {
-        library.setVisibility(showReplies ? View.GONE : View.VISIBLE);
+    void selectPage(int index) {
+        boolean showReplies = index == 1;
+        keys.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+        library.setVisibility(index != 0 ? View.GONE : View.VISIBLE);
         replies.setVisibility(showReplies ? View.VISIBLE : View.GONE);
-        for (TextView tab : new TextView[]{macrosTab, repliesTab}) {
-            boolean selected = (tab == repliesTab) == showReplies;
+        TextView[] tabs = {macrosTab, repliesTab, keysTab};
+        for (TextView tab : tabs) {
+            boolean selected = tab == tabs[index];
             tab.setSelected(selected);
             tab.setTextColor(selected ? TEXT : DIM);
             tab.setBackground(round(selected ? 0xFF383B41 : Color.TRANSPARENT, dp(14)));
@@ -173,10 +178,14 @@ public class Main extends Activity {
         tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
         tabs.setBackground(round(CARD, dp(18)));
         macrosTab = button("Macros", CARD, TEXT);
-        repliesTab = button("Watch replies", CARD, DIM);
+        repliesTab = button("Replies", CARD, DIM);
+        keysTab = button("Watch keys", CARD, DIM);
+        keysTab.setPadding(dp(4), dp(8), dp(4), dp(8));
         tabs.addView(macrosTab, weight(0)); tabs.addView(repliesTab, weight(4));
-        macrosTab.setOnClickListener(v -> selectPage(false));
-        repliesTab.setOnClickListener(v -> selectPage(true));
+        tabs.addView(keysTab, weight(4));
+        macrosTab.setOnClickListener(v -> selectPage(0));
+        repliesTab.setOnClickListener(v -> selectPage(1));
+        keysTab.setOnClickListener(v -> selectPage(2));
         root.addView(tabs, below(18));
 
         page = new ScrollView(this);
@@ -187,6 +196,7 @@ public class Main extends Activity {
         root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
         library = column(); replies = column();
         body.addView(library); body.addView(replies);
+        keys = column(); body.addView(keys); keyPanel.build();
         libraryTitle = label("", 14, DIM, true);
         scripts = column();
         library.addView(scripts);
@@ -211,12 +221,12 @@ public class Main extends Activity {
         phrases.addView(plus, below(8));
         replies.addView(phrases, below(14));
         showPhrases();
-        selectPage(b != null && b.getBoolean("replies"));
+        selectPage(b != null ? b.getInt("page") : (getIntent().getBooleanExtra("keys", false) ? 2 : 0));
         setContentView(root);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean("replies", replies.getVisibility() == View.VISIBLE);
+        state.putInt("page", keys.getVisibility() == View.VISIBLE ? 2 : replies.getVisibility() == View.VISIBLE ? 1 : 0);
         super.onSaveInstanceState(state);
     }
 
@@ -265,7 +275,7 @@ public class Main extends Activity {
             while (Floater.taken(this, n)) n = base + "_" + k++;
             if (!writeMeta(n)) return;
             dialog.dismiss();
-            selectPage(false);
+            selectPage(0);
             start("record", n);
         });
         dialog.show();
@@ -669,9 +679,14 @@ public class Main extends Activity {
                 .setContentTitle("Tap Macros test").setContentText(text).setCategory(android.app.Notification.CATEGORY_MESSAGE).build());
     }
 
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); maybeNotify(i); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); maybeNotify(i); if (i.getBooleanExtra("keys", false)) selectPage(2); }
 
-    @Override protected void onResume() { super.onResume(); refresh(); maybeNotify(getIntent()); getIntent().removeExtra("notify"); }
+    @Override protected void onPause() {
+        WatchKeys.listener = null;
+        super.onPause();
+    }
+
+    @Override protected void onResume() { super.onResume(); WatchKeys.listener = keyPanel::refresh; keyPanel.refresh(); refresh(); maybeNotify(getIntent()); getIntent().removeExtra("notify"); }
 
     static String meta(File f) {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))) {

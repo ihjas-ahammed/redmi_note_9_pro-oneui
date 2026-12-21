@@ -1,0 +1,144 @@
+package dev.local.macros;
+
+import android.app.AlertDialog;
+import android.content.*;
+import android.content.pm.ResolveInfo;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.*;
+import java.util.*;
+
+import static dev.local.macros.Main.*;
+
+final class KeyPanel {
+    private final Main a;
+    private TextView state, recent, test, run, stop;
+    private LinearLayout rows;
+    private final Map<String,String> actions = new LinkedHashMap<>();
+    private final Map<Integer,TextView> buttons = new LinkedHashMap<>();
+
+    KeyPanel(Main activity) { a = activity; }
+
+    void build() {
+        actions.put("", "No action");
+        actions.put("down", "Scroll down");
+        actions.put("up", "Scroll up");
+        for (String entry : new String[]{"93 Page down","92 Page up","4 Back","3 Home","187 Recent apps",
+                "66 Enter","19 Arrow up","20 Arrow down","21 Arrow left","22 Arrow right","62 Space",
+                "85 Play or pause","87 Next track","88 Previous track","24 Volume up","25 Volume down"}) {
+            String[] pair = entry.split(" ", 2);
+            actions.put("key:" + pair[0], pair[1]);
+        }
+        LinearLayout card = a.panel();
+        card.addView(a.label("Crown and buttons", 20, TEXT, true));
+        card.addView(a.caption("Test first. Turn the crown both ways, then click it once. Watch controls stay active. Events can arrive late or together."), a.below(6));
+        card.addView(state = a.label("", 15, GREEN, true), a.below(16));
+        card.addView(recent = a.caption(""), a.below(4));
+        LinearLayout controls = a.line();
+        controls.addView(test = a.button("Test keys", SURFACE, TEXT), a.weight(0));
+        controls.addView(run = a.button("Run", GREEN, INK), a.weight(8));
+        card.addView(controls, a.below(14));
+        card.addView(stop = a.button("Stop", RED, INK), a.below(0));
+        test.setOnClickListener(v -> start(false));
+        run.setOnClickListener(v -> start(true));
+        stop.setOnClickListener(v -> { if (WatchKeys.active != null) WatchKeys.active.finish("Stopped"); });
+        a.keys.addView(card);
+        a.keys.addView(a.caption("Test runs for 2 minutes without actions. Run enables your mappings for 15 minutes while the phone is awake and unlocked. Stop from here or the notification. Reading watch diagnostics uses extra battery."), a.below(12));
+        a.keys.addView(a.label("Mappings", 18, TEXT, true), a.below(22));
+        a.keys.addView(a.caption("Tap a row to assign an action. New button codes appear during testing. Avoid sensitive actions."), a.below(5));
+        a.keys.addView(rows = a.column(), a.below(4));
+        for (int code : new int[]{30, 31, 0x04000001}) add(code);
+        for (String k : prefs().getAll().keySet()) add(Integer.parseInt(k));
+    }
+
+    private SharedPreferences prefs() { return a.getSharedPreferences("watchKeys", 0); }
+    private void start(boolean enabled) {
+        if (WatchKeys.active != null) return;
+        if (enabled && prefs().getAll().isEmpty()) {
+            Toast.makeText(a, "Choose a mapping first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        a.startForegroundService(new Intent(a, WatchKeys.class).setAction(enabled ? "run" : "test"));
+    }
+
+    private void add(int code) {
+        if (buttons.containsKey(code)) return;
+        TextView b = a.button("", CARD, TEXT);
+        b.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        b.setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14));
+        b.setOnClickListener(v -> choose(code));
+        buttons.put(code, b);
+        rows.addView(b, a.below(10));
+    }
+
+    static String name(int code) {
+        switch (code) {
+            case 30: return "Clockwise";
+            case 31: return "Counterclockwise";
+            case 0x04000001: return "Crown click (likely)";
+            default: return String.format(Locale.ROOT, "Key 0x%08X", code);
+        }
+    }
+
+    void refresh() {
+        boolean open = WatchKeys.active != null;
+        state.setText(WatchKeys.status);
+        recent.setText(WatchKeys.last);
+        stop.setVisibility(open ? View.VISIBLE : View.GONE);
+        ((View)test.getParent()).setVisibility(open ? View.GONE : View.VISIBLE);
+        for (int key : WatchKeys.seen) add(key);
+        buttons.forEach((code, b) -> {
+            b.setEnabled(!open);
+            String id = prefs().getString(code.toString(), "");
+            String label = actions.get(id);
+            if (id.startsWith("macro:")) label = "Play " + id.substring(6);
+            if (id.startsWith("app:")) label = id.substring(id.indexOf('|') + 1);
+            if (label == null && id.startsWith("key:")) label = KeyEvent.keyCodeToString(Integer.parseInt(id.substring(4)));
+            b.setText(name(code) + "\n" + label);
+        });
+    }
+
+    void save(int code, String id) {
+        prefs().edit().putString(Integer.toString(code), id.isEmpty() ? null : id).apply();
+        refresh();
+    }
+
+    private void choose(int code) {
+        ArrayList<String> labels = new ArrayList<>(actions.values());
+        labels.add(1, "Play a saved macro…");
+        labels.add(2, "Open an app…");
+        labels.add(3, "Other Android key…");
+        new AlertDialog.Builder(a).setTitle(name(code)).setItems(labels.toArray(new String[0]), (d, i) -> {
+            if (i == 1) {
+                String[] files = a.dir().list((dir, f) -> f.matches("[A-Za-z0-9_-]+[.]mac"));
+                if (files == null || files.length == 0) {
+                    Toast.makeText(a, "Record a macro first", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Arrays.sort(files);
+                for (int j=0; j<files.length; j++) files[j] = files[j].substring(0, files[j].length()-4);
+                new AlertDialog.Builder(a).setTitle("Play macro").setItems(files,
+                        (dialog, j) -> save(code, "macro:" + files[j])).show();
+            } else if (i == 2) {
+                List<ResolveInfo> apps = a.getPackageManager().queryIntentActivities(
+                        new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+                apps.sort(new ResolveInfo.DisplayNameComparator(a.getPackageManager()));
+                String[] names = new String[apps.size()];
+                for (int j=0; j<names.length; j++) names[j] = apps.get(j).loadLabel(a.getPackageManager()).toString();
+                new AlertDialog.Builder(a).setTitle("Open app").setItems(names, (dialog,j) -> {
+                    android.content.pm.ActivityInfo info = apps.get(j).activityInfo;
+                    save(code, "app:" + new ComponentName(info.packageName, info.name).flattenToString() + "|" + names[j]);
+                }).show();
+            } else if (i == 3) {
+                List<String> keys = new ArrayList<>();
+                List<Integer> ids = new ArrayList<>();
+                for (int k = 1; k <= KeyEvent.getMaxKeyCode(); k++) {
+                    String key = KeyEvent.keyCodeToString(k);
+                    if (key.startsWith("KEYCODE_")) { keys.add(key.substring(8)); ids.add(k); }
+                }
+                new AlertDialog.Builder(a).setTitle("Android key").setItems(keys.toArray(new String[0]),
+                        (dialog, j) -> save(code, "key:" + ids.get(j))).show();
+            } else save(code, new ArrayList<>(actions.keySet()).get(i == 0 ? 0 : i - 3));
+        }).show();
+    }
+}

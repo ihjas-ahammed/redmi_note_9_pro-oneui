@@ -99,6 +99,44 @@ def snd(s):
     return s[:k+1] + '    invoke-static {p0, p1}, Lqr/QR;->conn(Ljava/lang/Object;Ljava/lang/Object;)V\n' + s[k+1:]
 edit(P, snd)
 
+# Watch keys use the existing queue, after authentication. Only intercept the
+# diagnostic characteristic. Handle it in callback order before coroutine dispatch.
+def keys(s):
+    ready = '    sget-object v7, Ldev/recmf/ble/ConnectionState;->READY:Ldev/recmf/ble/ConnectionState;'
+    assert s.count(ready) == 1
+    pos = s.index('\n', s.index('->setValue(Ljava/lang/Object;)V', s.index(ready)))
+    s = s[:pos] + """
+    iget-object v6, p1, Ldev/recmf/ble/CmfConnection;->context:Landroid/content/Context;
+    iget-object v7, p1, Ldev/recmf/ble/CmfConnection;->gatt:Landroid/bluetooth/BluetoothGatt;
+    invoke-static {p1, v6, v7}, Lqr/CrownLink;->ready(Ljava/lang/Object;Landroid/content/Context;Landroid/bluetooth/BluetoothGatt;)V
+""" + s[pos:]
+    stop = '.method private final teardown()V\n    .registers 6'
+    assert s.count(stop) == 1
+    s = s.replace(stop, stop + '\n    invoke-static {p0}, Lqr/CrownLink;->lost(Ljava/lang/Object;)V')
+    # Reuse the queued CCCD operation for unsubscribe, including its completion callback.
+    a = s.index('.method private final enableNotifications(')
+    b = s.index('.end method', a)
+    part = s[a:b]
+    assert part.count('const/4 v0, 0x1') == part.count('sget-object v3, Landroid/bluetooth/BluetoothGattDescriptor;->ENABLE_NOTIFICATION_VALUE:[B') == 1
+    part = part.replace('const/4 v0, 0x1', 'invoke-static {p2}, Lqr/CrownLink;->enable(Landroid/bluetooth/BluetoothGattCharacteristic;)Z\n    move-result v0')
+    part = part.replace('sget-object v3, Landroid/bluetooth/BluetoothGattDescriptor;->ENABLE_NOTIFICATION_VALUE:[B',
+        'invoke-static {p2}, Lqr/CrownLink;->cccd(Landroid/bluetooth/BluetoothGattCharacteristic;)[B\n    move-result-object v3')
+    # v0 also represents success in the remainder of this method.
+    part = part.replace('move-result v1', 'move-result v1\n    const/4 v0, 0x1', 1)
+    return s[:a] + part + s[b:]
+edit(P, keys)
+
+def keys_rx(s):
+    i = s.index('.method public onCharacteristicChanged(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;[B)V')
+    j = s.index('    const-string v0, "gatt"', i)
+    return s[:j] + """    invoke-static {p1, p2, p3}, Lqr/CrownLink;->receive(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;[B)Z
+    move-result v0
+    if-eqz v0, :normal_cmf
+    return-void
+    :normal_cmf
+""" + s[j:]
+edit(f'{OUT}/s_classes5/dev/recmf/ble/CmfConnection$callback$1.smali', keys_rx)
+
 # 4. NotificationRelay.onCreate -> QR.relay(this)
 P = f'{OUT}/s_classes11/dev/recmf/notifications/NotificationRelay.smali'
 def rel(s):
@@ -127,7 +165,8 @@ for n in ('classes2', 'classes5', 'classes11'):
 
 # helper dex
 os.makedirs(f'{OUT}/jc', exist_ok=True)
-run('javac', '--release', '11', '-cp', f'{ROOT}/hotspot-bridge/android.jar', '-d', f'{OUT}/jc', f'{ROOT}/recmf-patch/java/qr/QR.java')
+run('javac', '--release', '11', '-cp', f'{ROOT}/hotspot-bridge/android.jar', '-d', f'{OUT}/jc', f'{ROOT}/recmf-patch/java/qr/QR.java',
+    f'{ROOT}/recmf-patch/java/qr/CrownLink.java', f'{ROOT}/tools/idle_watch/CrownDecoder.java')
 cls = [os.path.join(dp, f) for dp, _, fs in os.walk(f'{OUT}/jc') for f in fs if f.endswith('.class')]
 run(f'{SDK}/d8', '--min-api', '31', '--output', OUT, *cls)   # writes classes.dex
 os.rename(f'{OUT}/classes.dex', f'{OUT}/classes_qr.dex')

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="17" android:versionName="4.10">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="20" android:versionName="4.13">
  <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
@@ -10,7 +10,9 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <queries>
+  <package android:name="dev.recmf.debug"/>
   <intent><action android:name="android.speech.RecognitionService"/></intent>
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   <package android:name="com.whatsapp"/>
@@ -30,6 +32,9 @@
   </service>
   <service android:name=".MilesAudio" android:exported="false" android:foregroundServiceType="microphone"/>
   <service android:name=".MuteMonitor" android:exported="false" android:foregroundServiceType="microphone"/>
+  <service android:name=".WatchKeys" android:exported="false" android:foregroundServiceType="specialUse">
+   <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started CMF crown and button mappings via paired reCMF"/>
+  </service>
   <service android:name=".Floater" android:exported="false"/>
   <receiver android:name=".Notify" android:exported="false"/>
  </application>
