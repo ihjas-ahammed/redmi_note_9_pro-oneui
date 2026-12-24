@@ -1,0 +1,10 @@
+# Feeds the board's skin temperature to Android. Disable: setprop persist.thermalbridge.off 1
+on property:sys.boot_completed=1 && property:ro.product.device=curtana
+    start thermalbridge
+
+service thermalbridge /system/bin/sh /odm/etc/thermal-bridge.sh
+    user root
+    group root
+    seclabel u:r:su:s0
+    oneshot
+    disabled

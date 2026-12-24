@@ -85,6 +85,12 @@ Nothing X and Gadgetbridge are disabled on the phone. Only one app can talk to t
 
 The last two watchdog restarts followed failures to start Chrome's native-only renderer. The kernel stayed up. On Chrome 158.0.8127.107, the root-owned `/data/local/chrome-command-line` (0644) now contains `_ --javaless-renderers=disable`. No kernel flash was needed. With a page open, check `adb shell 'ps -A | grep com.android.chrome:sandboxed'` for `SandboxedProcessService0`. All ten local JavaScript tests passed across three launches. Long-term stability and persistence after a full reboot remain unverified. See README for logs and rollback.
 
+## Phone performance (24 Dec 2026)
+
+Two kernel bugs found: a lock leaked by reading `/proc/vmallocinfo` (never read it on the current kernel) and a shared task flag that makes memory pressure read about 97%. See [causes, patches and the ROM check tool](phone-fixes/rom-check/README.md). `kernel-src/boot-psi-vmap.img` fixes both. It is **flashed but not booted yet**: the user said no reboot. After the user reboots, run `phone-fixes/rom-check/rom-check.sh`. [`perf.sh`](phone-fixes/perf/perf.sh) on odmfix now also starts `qccsyshal` (GPS assistance), stops `ss_conn_daemon2_service` and mutes the libnav and FeatureUtil logs. The [thermal bridge](phone-fixes/thermal-bridge/README.md) reports skin temperature to Android. Backups: `~/miatoll-backups/odmfix-before-{perf,thermal,freezerec}-*.img`.
+
+**Open: screen freezes** (two, user-reported, one on 23 Dec 20:28 in a video app). Cause unknown. The [recorder](phone-fixes/freeze-recorder/README.md) saves state to `/data/local/freeze` when the power key is held. After the next freeze, read that first.
+
 ## Phone-side apps (watch quick replies, dial codes)
 
 Details in `README.md` and `docs/quick-reply-notes.md`. Build each app with its `build.sh`, then `adb install -r`.

@@ -439,14 +439,13 @@ link-opening latency and persistence across a full device reboot remain untested
 **What is NOT established**
 * The BPF theory (stuck `bpf_jit_free` workers on `vmap_purge_lock`) was **not confirmed**: after the patch, a framework restart
   still happened, and at that moment the kernel's "show blocked tasks" list was empty.
-* Memory pressure (PSI) sits near 100% even when idle; changing `watermark_scale_factor` / `extra_free_kbytes` did not change it.
-  `lmkd` is not killing apps. Swap is flat.
-* `dumpstate` stays stuck in `mutex_lock` from `/proc/vmallocinfo` `s_start` (`vmap_purge_lock`) for 15+ minutes while no thread
-  shows a vmalloc/purge stack and the CPU is idle - a held or leaked lock is the best lead. `/proc/kcore` is absent, so the owner
-  cannot be read.
 
-The stalled dumpstate and high PSI remain separate leads. If another restart occurs, compare
-the new watchdog stack and renderer service name with the Chrome failure above before pursuing kernel changes.
+**Causes found on 24 Dec 2026** ([details, patches and check tool](phone-fixes/rom-check/))
+* PSI near 100% is false. `PF_PERF_CRITICAL` shares a bit with `PF_MEMSTALL`, so 32 kernel threads always count as stalled.
+* `dumpstate` hangs because `s_stop()` never releases `vmap_purge_lock`. Any full read of `/proc/vmallocinfo` leaks it until reboot.
+* A patched boot image is flashed (24 Dec) and waits for its first boot. A link to the soft reboots is unproven.
+
+If another restart occurs, compare the new watchdog stack and renderer service name with the Chrome failure above.
 
 ## Undo cheat sheet
 
@@ -454,6 +453,10 @@ the new watchdog stack and renderer service name with the Chrome failure above b
 |---|---|
 | Chrome renderer | Remove only `--javaless-renderers=disable` from `/data/local/chrome-command-line` (delete the file if otherwise unchanged), then restart Chrome. This can bring back the watchdog failure. |
 | Patched `boot` | Reflash the saved original `boot` image from OrangeFox (`dd` to `/dev/block/by-name/boot`). |
+| Kernel of 24 Dec | From OrangeFox, `dd` `boot-live-20261224-before-psi-vmap.img` to `/dev/block/by-name/boot`. |
+| `thermal-bridge` | `setprop persist.thermalbridge.off 1`, reboot. |
+| `freeze-recorder` | `setprop persist.freezerec.off 1`, reboot. |
+| GPS assistance service, stopped `ss_conn_daemon2`, muted logs | Remove those lines from [`perf.sh`](phone-fixes/perf/perf.sh) on `odmfix`, reboot. |
 | `sf-fix` | Rename `sf-fix.rc` on `odmfix`, reboot. |
 | `bt-software-audio` | [Disable only the stereo overlay](phone-fixes/bt-audio/#rollback) and reboot. |
 | `muse-audio` | Rename `muse-audio.rc` on `odmfix`, reboot. |
