@@ -143,7 +143,7 @@ Details in `README.md` and `docs/quick-reply-notes.md`. Build each app with its 
 
 ## Watchface limits and live data from the phone (firmware 1.0.0.73, 27 Dec 2026)
 
-Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmware/appdis.py). The watch reports the same version, **1.0.0.73**. Temperature, weather type, UV, AQI and the comparisons below are in use on the watch (see [Dial](#letter-dial-dial-77-tap-macros-65-27-dec-2026)); the rest is not tried unless noted.
+Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmware/appdis.py). The watch reports the same version, **1.0.0.73**. Temperature, weather type, UV, AQI and the comparisons below are in use on the watch (see [Dial](#letter-dial-no-code-now-27-dec-2026)); the rest is not tried unless noted.
 
 **How many faces:** 7 at most = 6 faces + 1 photo album face (id -1). Adding is refused when the list holds more than 6 entries, or already 6 that are not the album (`FUN_100de10c`, `FUN_100dcfa8`). Built-in faces (ids 273-277, 280) share those 6 places. The last face can't be deleted. A full watch takes the whole upload and refuses at the end with `0x0A`.
 
@@ -199,11 +199,11 @@ Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmw
 - reCMF passes at most 64 bytes of title and 128 bytes of text, so the box is the real limit: about 60 letters.
 - `tap-macros/Lines.java` measures text with the font's own widths (`res/raw/watchfont.bin`, made by [tools/firmware/watchfont.py](tools/firmware/watchfont.py)) for a 340 px box and lets the watch break the lines. **Don't send line breaks:** lines broken on the phone came out misaligned, and the user asked for whole cards instead of line-by-line scrolling.
 
-## Crown modes: 66, 33, 44, 77 (Tap Macros 6.5, Call Toggles 2.4, 27 Dec 2026)
+## Crown modes: 66, 33, 44 (Tap Macros 7.2, Call Toggles 2.4, 27 Dec 2026)
 
 User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in step with any change.
 
-- `WatchKeys` holds one `WatchMode`: `ScrollMode` (66, screen reading in `ScreenCursor`, WhatsApp layout in `WhatsApp`), `ReplyMode` (33), `BooksMode` (44, `BookPage` reads Play Books) or `LetterMode` (77, [below](#letter-dial-dial-77-tap-macros-65-27-dec-2026)). A mode is a `.meta` with `number` and `cursor`, `reply`, `books` or `letter` = 1. Root helpers talk over `HelperLink`. Only one UiAutomation can exist at a time.
+- `WatchKeys` holds one `WatchMode`: `ScrollMode` (66, screen reading in `ScreenCursor`, WhatsApp layout in `WhatsApp`), `ReplyMode` (33), `BooksMode` (44, `BookPage` reads Play Books) or `LetterMode` (no code now, [below](#letter-dial-no-code-now-27-dec-2026)). A mode is a `.meta` with `number` and `cursor`, `reply`, `books` or `letter` = 1. Root helpers talk over `HelperLink`. Only one UiAutomation can exist at a time.
 - **Crown codes:** press 0x20000001, click release 0x04000001, long press 0x10000001 (about 0.5 s), hold 0x00200001 (2 s), long release 0x02000001, turn 30 / 31. In a quick series the second release comes late and the third is often lost, so clicks 2 and 3 count on press (`Crown`). One flick of the crown can send two turns 0.25 s apart.
 - **What the user wants:** hold = back or exit, hold again within 5 s = back on without dialling, double click = Back or delete, triple = cancel typing. Exiting 66 always goes Home. Letters likeliest first (never A-Z), then numbers, then symbols, space one turn back.
 - **While a mode is on** (`Panel`, root): touch is blocked (EVIOCGRAB on `fts_ts`), auto-rotate is off, and a screen that was off stays black. The power button or a ringing call ends the mode and gives everything back. Never remove that failsafe. Code 9 does not block touch; the user was asked and hasn't answered.
@@ -215,16 +215,32 @@ User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in
 - **Test hooks (root):** `am start-foreground-service -n dev.local.macros/.WatchKeys -a cursor|reply|books|letter`, `-a key --ei code N`, `-a stop`. `BookPage test next,prev` prints lengths and timings only. Don't run them, and don't install, while the user is in a mode: check `dumpsys activity services dev.local.macros/.WatchKeys` for a ServiceRecord and stop there if there is one.
 - **Quick codes:** `Fast.java` ends the call in about 40 ms and then runs the macro. Presenter moved from 9 to 8; 9 toggles the crown shortcuts.
 - **Call Toggles is built from smali** (`hotspot-bridge/app/build.sh`), because the 1.7 on the phone was newer than the Java here. `Fast.java` is compiled in; change the other classes in both places.
-- **Waiting for a reboot:** [dial-gate](phone-fixes/dial-gate/) (Bluetooth no longer pauses music for shortcut codes).
+- **[dial-gate](phone-fixes/dial-gate/) is active** since the reboot of 27 Dec: a shortcut code never becomes a call ("Shortcut without a call" under the log tag `CmfDial`). Call Toggles keeps its own list of such codes and only the Bluetooth app may ask it. A code that is not on the list yet goes out as a real call once, about 2 s, which the user heard as a music stutter. So `Floater.writeMeta` runs `Root codes` after every changed code. When writing `.meta` files by hand over adb, run it too.
 
-## Letter dial: dial 77 (Tap Macros 6.5, 27 Dec 2026)
+## Photo on the watch: dial 77 (Tap Macros 7.2, 27 Dec 2026)
+
+The user's codes: `77` or `771` the newest gallery picture, `772` to `779` the ones before it, one more digit zooms in at that place of the dial pad (`2 4 5 6 8`: `7715` is the middle of the newest), `770` removes it. Wanted: at most 10 seconds, always the same (6th) place, other faces untouched, no crash. Defined once in `KeyPanel.dialCodes()`.
+
+- **How:** `PhotoFace` finds the picture, cuts it from the full-size original, `PhotoBin` builds a face of one full-screen picture and its preview, `WatchLink.quickly` uploads it. About 17 KB, 6 to 9 seconds. The same picture and part again only switches to the face.
+- **No JPEG.** The watch has JPEG faces, but restarted within about 20 s of showing ours, twice (once replaced, once only added). Cause unknown. The same photo as RGB565 in LZ4 has been stable. `PhotoPack` makes that small: every second line repeats, near enough pixels are copied from close by, the corners outside the round screen cost nothing.
+- **Sorting:** `QUERY_ARG_SORT_DIRECTION` turns only the last of several columns around, which gave the *oldest* picture. The order is now written out.
+- **Speed:** 3 to 4 KB a second. The link starts slow, so it is set to high priority during the upload. No music stutter in the log.
+- **Deleting** (message 0x9075, `[1][id][0][0]`) is only taken right after the message that starts a transfer (0x8052, `[a5]`); alone it answers 10. It runs the same routine as deleting on the watch.
+- **The watch keeps its face list only in RAM.** After a watch restart the old list is back: ours are gone, and built-in 274 returned. Always read the list first. New ids are the highest + 1, so after a restart a face the user installs himself can get the id stored for the photo, and 77 or 770 would then hit it. Not solved.
+- **Checked:** 77, 772, the middle zoom of the two newest and 770 on the watch, started from the phone. **Open:** dialling them on the watch itself, the other zoom places.
+
+## Watch microphone without a click (parked, 27 Dec 2026)
+
+The user wants this for later plans ("we'll improve that one later"). `startVoiceRecognition` from the phone does open the microphone, but the link closed again after 0.5 s; the log does not say which side closed it. In the firmware, a connection made in its idle state takes the permission away again (0x1015dd20), which fits. Pressing Assistant on the watch works, and Muse Watch can keep it open for up to an hour. Ideas not tried: one press and then hands-free, or the earbuds' microphone. With earbuds as active headset Muse Watch's own start stops at "no watch SCO device"; give the earbuds back with `setActiveDevice` after a test.
+
+## Letter dial: no code now (27 Dec 2026)
 
 The first stage of a bigger plan of the user's. A ring of letters turns with the crown; a click keeps the letter at the top, up to 6; a quick double click takes one back; hold exits. The user asked for: small files, 3 updates per letter, smooth, no big complexity, letters at the edge.
 
 - **Face:** [faces/dial](faces/dial/), 42 KB, 139 elements, added as id 411 in place 6. Every letter is stored once (52 ring tiles, 28 word tiles) and shared: slot k uses the run of 26 pictures starting at letter k. 3 sets of 26 slots, one per step, shown by conditions. 51 elements under the background keep the tiles loaded. What each weather field means is listed at the top of `make_assets.py`; `WatchLink.fill` writes it. Values start at 52 or 54 so real weather shows the resting dial.
 - **Phone:** `LetterMode` keeps the word, `LinkClient` talks to `WatchLink`, which runs **inside reCMF**: `native/agent.c` is loaded with `am attach-agent` (reCMF is a debug build and its signing key is not in every checkout) and starts the class from our APK. Nothing of reCMF changes on disk; after it restarts, the next use loads it again. Bump `WatchLink.VERSION` with every change.
 - `WatchLink` glides with a critically damped spring, sends every 60 ms and only when the picture changes, over its own GATT client without answers, so reCMF's own writes never fail. At the end the dial goes back to A and the real weather is sent.
-- **Checked:** the firmware's code shows all 78 positions and 300 random words correctly (`runface.py`); live turns, clicks and a spin with the watch still answering. **Open:** whether a crown click on the face also opens something on the watch; whether to delete the older heavy dial (id 410, slot 1) and bring back built-in face 274.
+- **Checked:** the firmware's code shows all 78 positions and 300 random words correctly (`runface.py`); live turns, clicks and a spin with the watch still answering. Its code 77 went to the photo, and the face is gone from the watch since it restarted. Start it with the test hook above. Parked idea of the user: words streamed onto the face one after another, about 9 letters at once.
 
 ## Next steps (pending)
 1. Hear back how Pastel Stack installs or looks on the watch, and adjust.

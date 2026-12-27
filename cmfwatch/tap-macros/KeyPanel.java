@@ -19,29 +19,49 @@ final class KeyPanel {
 
     KeyPanel(Main activity) { a = activity; }
 
-    /** Hidden entries for the watch's own dial codes. They replace anything older on the same code. */
-    private void addDialCodes() {
-        addDialCode("9", "Watch_Keys_Toggle", "keys");
-        addDialCode("66", "Watch_Scroll_Mode", "cursor");
-        addDialCode("33", "Watch_Reply_Mode", "reply");
-        addDialCode("44", "Watch_Books_Mode", "books");
-        addDialCode("77", "Watch_Letter_Mode", "letter");
+    /** Hidden entries for the watch's own dial codes, by name: {code, key, value}. */
+    static Map<String,String[]> dialCodes() {
+        Map<String,String[]> all = new LinkedHashMap<>();
+        all.put("Watch_Keys_Toggle", new String[]{"9", "keys", "1"});
+        all.put("Watch_Scroll_Mode", new String[]{"66", "cursor", "1"});
+        all.put("Watch_Reply_Mode", new String[]{"33", "reply", "1"});
+        all.put("Watch_Books_Mode", new String[]{"44", "books", "1"});
+        all.put("Watch_Photo", new String[]{"77", "photo", "0"});
+        all.put("Watch_Photo_Clear", new String[]{"770", "photo", "clear"});
+        for (int n = 1; n <= 9; n++) { // 771 the newest picture, 772 the one before; one more digit zooms in there
+            all.put("Watch_Photo_" + n, new String[]{"77" + n, "photo", String.valueOf(n - 1)});
+            for (int place : new int[]{2, 4, 5, 6, 8})
+                all.put("Watch_Photo_" + n + "_" + place, new String[]{"77" + n + place, "photo", n - 1 + "/" + place});
+        }
+        return all;
     }
 
-    private void addDialCode(String code, String name, String what) {
+    /** Writes only what is missing or different. They replace anything older on the same code. */
+    private void addDialCodes() {
+        Map<String,String[]> all = dialCodes();
+        java.util.Set<String> codes = new java.util.HashSet<>();
+        for (String[] c : all.values()) codes.add(c[0]);
         String[] files = a.dir().list((d, f) -> f.endsWith(".meta"));
+        java.util.Set<String> fine = new java.util.HashSet<>();
         if (files != null) for (String f : files) {
             String n = f.substring(0, f.length() - 5);
             java.util.Properties old = Floater.readMeta(a, n);
-            if (!n.equals(name) && code.equals(old.getProperty("number"))) {
+            String[] mine = all.get(n);
+            if (mine != null) {
+                if (old.size() == 2 && mine[0].equals(old.getProperty("number")) && mine[2].equals(old.getProperty(mine[1]))) fine.add(n);
+            } else if (old.containsKey("photo")) new java.io.File(a.dir(), f).delete(); // codes of version 7.1
+            else if (codes.contains(old.getProperty("number", ""))) {
                 old.remove("number");
                 Floater.writeMeta(a, n, old);
             }
         }
-        java.util.Properties m = new java.util.Properties();
-        m.setProperty("number", code);
-        m.setProperty(what, "1");
-        Floater.writeMeta(a, name, m);
+        for (Map.Entry<String,String[]> e : all.entrySet()) {
+            if (fine.contains(e.getKey())) continue;
+            java.util.Properties m = new java.util.Properties();
+            m.setProperty("number", e.getValue()[0]);
+            m.setProperty(e.getValue()[1], e.getValue()[2]);
+            Floater.writeMeta(a, e.getKey(), m);
+        }
     }
 
     void build() {

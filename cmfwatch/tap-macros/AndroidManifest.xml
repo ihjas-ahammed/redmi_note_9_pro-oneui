@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="56" android:versionName="6.5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="63" android:versionName="7.2">
  <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
@@ -12,6 +12,7 @@
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+ <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
  <uses-permission android:name="android.permission.VIBRATE"/>
  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
  <queries>
@@ -38,6 +39,9 @@
   <service android:name=".VoiceNote" android:exported="false" android:foregroundServiceType="microphone"/>
   <service android:name=".MilesAudio" android:exported="false" android:foregroundServiceType="microphone"/>
   <service android:name=".MuteMonitor" android:exported="false" android:foregroundServiceType="microphone"/>
+  <service android:name=".PhotoFace" android:exported="false" android:foregroundServiceType="specialUse">
+   <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Sending a picture to the watch"/>
+  </service>
   <service android:name=".FaceAdd" android:exported="false" android:foregroundServiceType="specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Adding a watchface"/>
   </service>

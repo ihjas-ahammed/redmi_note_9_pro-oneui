@@ -37,7 +37,7 @@ final class Guide {
             String n = f.substring(0, f.length() - 5);
             Properties m = Floater.readMeta(a, n);
             String code = m.getProperty("number", "");
-            if (code.isEmpty() || m.containsKey("keys") || WatchMode.ALL.stream().anyMatch(m::containsKey)) continue;
+            if (code.isEmpty() || m.containsKey("keys") || m.containsKey("photo") || WatchMode.ALL.stream().anyMatch(m::containsKey)) continue;
             if (m.containsKey("watchplay")) clips = true;
             else if (m.containsKey(WatchScript.RECORDER)) recorder = code;
             else if (Miles.enabled(m)) miles = code;
@@ -53,7 +53,11 @@ final class Guide {
         row(crown, "66", MODE, "Scroll the screen", "Pick and press anything on the phone. In an open text box, the crown types. With no app open you get your apps, most used first. Turning it off goes to the home screen.");
         row(crown, "33", MODE, "Answer notifications", "Works with the phone locked. No internet needed to type.");
         row(crown, "44", MODE, "Read a book", "Your latest books from Play Books, three lines at a time.");
-        row(crown, "77", MODE, "Letter dial", "With the Dial watchface on: the crown turns the letters round, a click keeps one, up to 6. Two quick clicks take the last one back. Hold to exit, and your weather comes back.");
+        LinearLayout photo = card("Photo on the watch", "Your gallery's pictures as watchface. They always use the same place.");
+        row(photo, "77", MODE, "Newest picture", "It appears by itself after a few seconds.");
+        row(photo, "771–779", MODE, "Pick one", "771 is the newest, 772 the one before it, and so on.");
+        row(photo, "7715", MODE, "Zoom in", "One more digit is the place on the dial pad: 2 top, 4 left, 5 middle, 6 right, 8 bottom.");
+        row(photo, "770", MODE, "Remove it", "Your other faces stay.");
         LinearLayout moves = card("Crown moves", null);
         move(moves, "Turn", "Next or previous item");
         move(moves, "Click", "Open it, or press it");

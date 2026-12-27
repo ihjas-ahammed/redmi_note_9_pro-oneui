@@ -5,8 +5,8 @@ import android.os.*;
 import android.util.Log;
 
 /**
- * Dial 77, with the Dial watchface on: the crown turns a ring of letters like an old phone's dial, a click keeps the letter at
- * the top, up to six. A quick double click takes the last one back. WatchLink does the moving. No notification, which would
+ * Letter dial, for a macro with letter=1 (no code since 77 became the photo). With the Dial watchface on, the crown turns a
+ * ring of letters like an old phone's dial, a click keeps the letter at the top, up to six. A quick double click takes the last one back. WatchLink does the moving. No notification, which would
  * cover the face.
  */
 final class LetterMode implements WatchMode, LinkClient.Listener {

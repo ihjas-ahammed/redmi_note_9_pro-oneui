@@ -19,7 +19,7 @@ def copy(r): u.mem_write(r[0], bytes(u.mem_read(r[1], r[2]))) if r[2] else None;
 def fill(r): u.mem_write(r[0], bytes([r[2 - 1] & 255]) * r[2]) if r[2] else None; return r[0]
 def strlen(r): return bytes(u.mem_read(r[0], 256)).index(0)
 def read(r): u.mem_write(r[1], face[r[0]:r[0] + r[2]]); return r[2]
-OURS = {0x101bf3aa: copy, 0x101bf3b2: fill, 0x101bf36a: strlen, 0x101bf39a: lambda r: int(u.mem_read(r[0], r[2]) != u.mem_read(r[1], r[2])),
+OURS = {0x101bf3aa: copy, 0x101bf3a2: copy, 0x101bf3b2: fill, 0x101bf36a: strlen, 0x101bf39a: lambda r: int(u.mem_read(r[0], r[2]) != u.mem_read(r[1], r[2])),
         0x10188234: alloc, 0x100db43c: read, 0x1014c818: lambda r: 0, 0x1014bd9c: lambda r: 0, 0x100e05ec: lambda r: 0,
         0x100cb56c: lambda r: copy([r[1], r[0], 32]), 0x100e096c: lambda r: (u.mem_write(r[1], bytes(r[2])), 0)[1]}
 def hook(uc, at, size, _):

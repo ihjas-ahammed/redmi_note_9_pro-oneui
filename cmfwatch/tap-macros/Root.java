@@ -305,6 +305,11 @@ public final class Root {
             sh("am start-foreground-service -a " + mode + " -n dev.local.macros/.WatchKeys");
             return;
         }
+        String photo = m.getProperty("photo"); // dial 77 and what follows it: "0" newest, "1/5" the middle of the one before
+        if (photo != null) {
+            sh("am start-foreground-service -n dev.local.macros/.PhotoFace --ei n " + (photo.equals("clear") ? PhotoFace.CLEAR : photo.charAt(0) - '0') + " --ei cut " + (photo.startsWith("/", 1) ? photo.charAt(2) - '0' : 0));
+            return;
+        }
         if ("1".equals(m.getProperty("keys"))) { toggleKeys(); return; }
         long t0 = System.currentTimeMillis();
         if (deferSleep && session == null && Handoff.request(name).exists()) {
@@ -460,6 +465,24 @@ public final class Root {
         } catch (IOException ignored) { }
     }
 
+    /**
+     * Makes Call Toggles read the dial codes again. It only answers the Bluetooth app (1002), and it reads them whenever that
+     * asks for a code it does not know. This one is never dialled.
+     */
+    private static void codes() throws Exception {
+        String authority = "dev.local.hotspot.shortcuts";
+        Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+        Object holder = Class.forName("android.app.IActivityManager").getMethod("getContentProviderExternal", String.class, int.class, android.os.IBinder.class, String.class)
+                .invoke(am, authority, 0, new android.os.Binder(), "codes");
+        if (holder == null) throw new IOException("Call Toggles is not there");
+        Object provider = holder.getClass().getField("provider").get(holder);
+        android.system.Os.setgid(1002);
+        android.system.Os.setuid(1002);
+        Class.forName("android.content.IContentProvider").getMethod("call", android.content.AttributionSource.class, String.class, String.class, String.class, android.os.Bundle.class)
+                .invoke(provider, new android.content.AttributionSource.Builder(1002).setPackageName("com.android.bluetooth").build(), authority, "quick", "99999999", null);
+        System.exit(0);
+    }
+
     public static void main(String[] a) throws Exception {
         if (a.length >= 2 && (a[0].equals("record") || a[0].equals("take"))) record(a[1], a[0].equals("take"));
         else if (a.length >= 2 && (a[0].equals("run") || a[0].equals("linked"))) {
@@ -480,6 +503,7 @@ public final class Root {
             System.exit(0);
         }
         else if (a.length == 1 && a[0].equals("gboard")) gboard();
+        else if (a.length == 1 && a[0].equals("codes")) codes();
         else if (a.length >= 2 && a[0].equals("play")) play(a[1], a.length > 2 ? Double.parseDouble(a[2]) : 1.0);
         else { System.err.println("usage: Root record <file> | play <name|file> [speed]"); System.exit(2); }
     }

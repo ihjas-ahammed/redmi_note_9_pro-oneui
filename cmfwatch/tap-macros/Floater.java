@@ -44,14 +44,28 @@ public class Floater extends Service {
                 + " >/data/local/tmp/macro.log 2>&1 </dev/null & sleep 1";   // sleep: let setsid detach before the tty hangs up
     }
 
+    private static final android.os.Handler LATER = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final Object CODES = new Object();
+    /** Call Toggles keeps its own list of codes that run without a call. Without this the first dial of a new one was a real call. */
+    private static void codesChanged(Context c) {
+        String apk = c.getApplicationInfo().sourceDir;
+        LATER.removeCallbacksAndMessages(CODES);
+        LATER.postDelayed(() -> new Thread(() -> {
+            try { AdbShell.run("CLASSPATH=" + apk + " app_process /system/bin dev.local.macros.Root codes"); }
+            catch (java.io.IOException e) { android.util.Log.w("TapMacros", "codes: " + e); }
+        }, "codes").start(), CODES, 700);
+    }
+
     static boolean writeMeta(Context c, String name, java.util.Properties p) {
         File dir = macroDir(c);
         File tmp = new File(dir, name + ".pending");
+        boolean newCode = !p.getProperty("number", "").equals(readMeta(c, name).getProperty("number", ""));
         try {
             try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(tmp), "UTF-8")) {
                 p.store(w, null);
             }
             if (!tmp.renameTo(new File(dir, name + ".meta"))) throw new java.io.IOException("rename failed");
+            if (newCode) codesChanged(c);
             return true;
         } catch (java.io.IOException e) {
             tmp.delete();

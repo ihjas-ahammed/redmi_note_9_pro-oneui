@@ -53,7 +53,9 @@ was pushed and is awaiting a result.
 | `66` | Crown mode: move through the phone's screen and press things, type, record |
 | `33` | Crown mode: answer notifications, also with the phone locked |
 | `44` | Crown mode: read a book from Play Books on the watch |
-| `77` | Crown mode: turn the letter dial on the Dial watchface, click to keep a letter |
+| `77`, `771` to `779` | The newest gallery picture as watchface, or the 1st to 9th newest |
+| `77N` + `2`, `4`, `5`, `6` or `8` | The same picture zoomed in at the top, left, middle, right or bottom (`7715`: middle of the newest) |
+| `770` | Take the picture off the watch |
 | `00` + keypad digits | Same, and the typed word becomes the first reply of that set. Keypad: 1=abcd 2=efg 3=hij 4=klm 5=nop 6=qrs 7=tuv 8=wxy 9=z; press a key n times for its nth letter, `0` ends a letter, `00` is a space. `00324404455` = "hello" |
 | `000` + code | A saved phrase (Tap Macros -> Saved phrases) becomes the first reply of the next set |
 | `00` | Next set of the watch's quick replies (10 sets of 10; wraps round). Reserved, cannot be a macro code |
@@ -155,7 +157,7 @@ Verified: pair as root, then a cold reboot re-paired by itself. Undo: rename `au
 
 ## Phone: Tap Macros (`tap-macros/`)
 
-Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 6.5 opens on
+Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 7.2 opens on
 **Macros**. Tap **+ New** to choose a starting app and record. Use **Stop & save** on the floating
 control to finish. The recorder drops the last contact so the Stop tap is excluded. Each card
 has playback and audio controls. Edit the dial code or delete a recording in **Settings**.
@@ -176,9 +178,9 @@ for the first sound, or waits for 2.5 continuous seconds of inactivity after det
 Only then do auto-close, call cancellation and deferred screen-off run. Continuous playback
 can hold the link until paused or until the Telecom deadline approaches.
 
-### Crown modes (6.5)
+### Crown modes
 
-Dial `66`, `33`, `44` or `77` on the watch, then use the crown: turn to move, click to open, hold to go back or exit, and
+Dial `66`, `33` or `44` on the watch, then use the crown: turn to move, click to open, hold to go back or exit, and
 hold again within 5 seconds to turn it back on. The **Codes** tab in the app lists every code and move. While a mode
 is on, touch and auto-rotate are off and a screen that was off stays black. **The phone's power button ends it at once.**
 
@@ -186,11 +188,15 @@ is on, touch and auto-rotate are off and a screen that was off stays black. **Th
   only search, chats, messages and the message box. In a text box the crown types.
 * `33` lists notifications that can be answered and writes the reply. It needs no internet and works while locked.
 * `44` lists your latest Play Books titles, then shows the page three lines at a time and turns the real page along.
-* `77` turns a ring of letters on the **Dial** watchface. A click keeps the letter at the top, up to six, and two quick
-  clicks take one back. It borrows the watch's weather while it runs. `faces/dial` has the face.
 * In `66`, voice messages use the watch's Assistant button for the microphone: press it, speak, click to mute, hold to send.
 * Letters come likeliest first, from a [word list](tap-macros/README.words.md), the words Gboard has learned and the
   replies you send. These stay in the app's private storage.
+
+### Photos on the watch (7.2)
+
+`77` puts the newest gallery picture on the watch as a watchface in 6 to 9 seconds. `PhotoFace` cuts and packs it on the phone
+to about 17 KB and patched reCMF uploads it. It always uses the same place, so your other faces stay. The watch forgets it when
+it restarts: dial `77` again.
 
 Technical notes and the watch's limits are in `CLAUDE.md`.
 

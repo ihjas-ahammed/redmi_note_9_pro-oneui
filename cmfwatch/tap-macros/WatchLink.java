@@ -15,9 +15,9 @@ import java.util.concurrent.*;
  * reCMF restarts, and simply stops being asked.
  */
 public final class WatchLink {
-    static final int VERSION = 6;
+    static final int VERSION = 12;
     static final String ACTION = "dev.local.macros.WATCH_LINK." + VERSION, OWNER = "dev.local.macros";
-    static final int HELLO = 1, SET = 2, STOP = 3, FACES = 4, ADD = 5, READY = 11, TEXT = 13;
+    static final int HELLO = 1, SET = 2, STOP = 3, FACES = 4, ADD = 5, PUT = 6, REMOVE = 7, READY = 11, TEXT = 13;
     static final int LETTERS = 26, STEPS = 3, WORD = 6; // as in faces/dial/make_assets.py
     private static final long FRAME = 60; // ms. The watch froze on 28 with a heavier face
     private static final double PULL = 15; // how firmly the dial follows the crown, per second
@@ -25,7 +25,7 @@ public final class WatchLink {
     private static WatchLink current;
     private final Handler calls;
     private final Messenger here;
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newSingleThreadExecutor(), files = Executors.newSingleThreadExecutor();
     private final IBinder.DeathRecipient gone = this::stop;
     private final Object lock = new Object();
     private Messenger peer;
@@ -70,14 +70,19 @@ public final class WatchLink {
             if (!on) { on = true; io.execute(this::run); }
         } else if (m.what == SET) synchronized (lock) { want = m.arg1; word = m.arg2; lock.notifyAll(); }
         else if (m.what == STOP) stop();
-        else if (m.what == FACES || m.what == ADD) {
+        else if (m.what == FACES || m.what == ADD || m.what == PUT || m.what == REMOVE) {
             Messenger to = m.replyTo;
             String file = m.getData().getString("text", "");
-            int what = m.what;
-            io.execute(() -> {
+            int what = m.what, id = m.arg1;
+            boolean there = m.arg2 == 1;
+            files.execute(() -> {
                 Message a = Message.obtain(null, TEXT);
-                try { a.getData().putString("text", what == ADD ? add(file) : faces()); }
-                catch (Exception e) { a.getData().putString("text", "failed: " + e); }
+                try {
+                    a.getData().putString("text", what == ADD ? put(file, 0, false) : what == PUT ? quickly(file, id, there) : what == REMOVE ? remove(id) : faces());
+                } catch (Exception e) {
+                    Log.w("WatchLink", e);
+                    a.getData().putString("text", "failed: " + e.getMessage());
+                }
                 tell(to, a);
             });
         }
@@ -92,24 +97,113 @@ public final class WatchLink {
         return value(status("getWatchfaces")) + " | " + value(status("getWatchfaceInstall")) + " | firmware " + value(status("getFirmware"));
     }
 
-    /**
-     * Upload a face into a free place. reCMF can only replace one, but the watch adds a face when the id to replace is 0,
-     * and refuses above 6. reCMF sends that id only after the watch's first answer, so it can still be changed here.
-     */
-    private static String add(String file) throws Exception {
+    private static List<?> ids() throws Exception {
         Object list = value(status("getWatchfaces"));
-        int n = list == null ? 0 : ((List<?>) list.getClass().getMethod("getIds").invoke(list)).size();
-        if (n < 1 || n > 5) return "failed: no free place, " + n + " faces";
-        Object service = service(connection());
+        if (list == null) throw new IllegalStateException("The watch has not sent its faces");
+        return (List<?>) list.getClass().getMethod("getIds").invoke(list);
+    }
+
+    /** A fresh list from the watch: an old one could point at another face. */
+    private static List<?> freshIds(Object connection) throws Exception {
+        Object before = value(status("getWatchfaces"));
+        send(connection, "WATCHFACE_GET", new byte[]{(byte) 0xa5});
+        for (int i = 0; i < 8 && value(status("getWatchfaces")) == before; i++) Thread.sleep(100); // an equal list does not show as new
+        return ids();
+    }
+
+    /** put() with the Bluetooth link at its fast setting for just that long. */
+    private static String quickly(String file, int id, boolean unchanged) throws Exception {
+        Object connection = connection();
+        BluetoothGatt gatt = (BluetoothGatt) field(connection.getClass(), "gatt").get(connection);
+        if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
+        try { return put(file, id, unchanged); }
+        finally { if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); }
+    }
+
+    /**
+     * Uploads a face over the one with this id, in the same place, or adds it when that is not on the watch. Never touches
+     * another face. unchanged: this id already is that picture, so only switch to it. Answers "ok NEWID".
+     * reCMF can only replace, but the watch adds a face when the id to replace is 0, and refuses above 6. reCMF sends that id
+     * only after the watch's first answer, so it can still be set here.
+     */
+    private static String put(String file, int id, boolean unchanged) throws Exception {
+        Object connection = connection(), service = service(connection);
         Class<?> k = service.getClass(), cont = type("kotlin.coroutines.Continuation");
-        Field old = field(k, "watchfaceReplaces");
+        List<?> ids = freshIds(connection);
+        int place = id == 0 ? -1 : ids.indexOf(id);
+        if (place >= 0 && unchanged) {
+            await(done -> k.getMethod("access$selectWatchface", k, int.class, cont).invoke(null, service, place, done));
+            return "ok " + id;
+        }
+        if (place < 0 && ids.size() > 5) return "failed: No free place on the watch";
+        Field old = field(k, "watchfaceReplaces"), fresh = field(k, "watchfaceNewId");
         Method install = k.getMethod("access$installWatchface", k, android.net.Uri.class, int.class, cont);
+        long began = SystemClock.elapsedRealtime();
+        int[] now = new int[1];
         await(done -> {
-            Object now = install.invoke(null, service, android.net.Uri.fromFile(new java.io.File(file)), 0, done);
-            old.setInt(service, 0);
-            return now;
+            Object r = install.invoke(null, service, android.net.Uri.fromFile(new java.io.File(file)), Math.max(place, 0), done);
+            old.setInt(service, place < 0 ? 0 : id); // by id, whatever reCMF's list says by now
+            now[0] = fresh.getInt(service);
+            return r;
         });
-        return "adding to " + n + " faces, instead of id " + old.getInt(service);
+        for (int i = 0; i < 400; i++) {
+            Thread.sleep(300);
+            Object state = value(status("getWatchfaceInstall"));
+            String name = state == null ? "" : state.getClass().getSimpleName();
+            if (name.equals("Done")) {
+                Log.w("WatchLink", "face sent in " + (SystemClock.elapsedRealtime() - began) + " ms");
+                if (!freshIds(connection).contains(now[0])) return "failed: The watch did not keep it";
+                return "ok " + now[0];
+            }
+            if (!name.isEmpty() && !name.equals("Sending")) return "failed: " + state;
+        }
+        return "failed: The upload did not finish";
+    }
+
+    /**
+     * Shows another face before this one is replaced or deleted. On 27 Dec 2026 the watch restarted twice, both times after the
+     * face on its screen had been replaced for the second time since its last start.
+     */
+    private static void offScreen(Object connection, Object service, int id) throws Exception {
+        Object list = value(status("getWatchfaces"));
+        Integer shown = (Integer) list.getClass().getMethod("getActive").invoke(list);
+        List<?> ids = ids();
+        int place = ids.indexOf(id);
+        if (shown != null && shown != place) return;
+        if (ids.size() < 2) throw new IllegalStateException("It is the only face");
+        int other = place == 0 ? 1 : place - 1;
+        Class<?> k = service.getClass();
+        await(done -> k.getMethod("access$selectWatchface", k, int.class, type("kotlin.coroutines.Continuation")).invoke(null, service, other, done));
+        for (int i = 0; i < 30; i++) {
+            Thread.sleep(100);
+            list = value(status("getWatchfaces"));
+            shown = (Integer) list.getClass().getMethod("getActive").invoke(list);
+            if (shown != null && shown != ids().indexOf(id)) { Thread.sleep(1500); return; } // time to draw it
+        }
+        throw new IllegalStateException("The watch did not switch faces");
+    }
+
+    /**
+     * The watch's own delete, for exactly this id, as when a face is deleted on the watch. It is only taken right after the
+     * message that starts a transfer ("last state" in its log), and nothing stays open after it.
+     */
+    private static String remove(int id) throws Exception {
+        Object connection = connection();
+        List<?> ids = freshIds(connection);
+        if (id == 0 || !ids.contains(id)) return "ok 0";
+        if (ids.size() < 2) return "failed: It is the only face";
+        Object service = service(connection);
+        if (field(service.getClass(), "sendingWatchface").get(service) != null) return "failed: Another face is being sent";
+        offScreen(connection, service, id);
+        byte[] p = java.nio.ByteBuffer.allocate(13).order(java.nio.ByteOrder.LITTLE_ENDIAN).put((byte) 1).putInt(id).putInt(0).putInt(0).array();
+        Class<?> commands = type("dev.recmf.protocol.CmfCommand");
+        Object start = commands.getField("DATA_TRANSFER_WATCHFACE_INIT_1_REQUEST").get(null), which = commands.getField("DATA_TRANSFER_WATCHFACE_INIT_2_ALT_REQUEST").get(null);
+        Method send = connection.getClass().getMethod("sendOnDataChannel", commands, byte[].class, type("kotlin.coroutines.Continuation"));
+        await(done -> send.invoke(connection, start, new byte[]{(byte) 0xa5}, done));
+        Thread.sleep(500);
+        await(done -> send.invoke(connection, which, p, done));
+        Thread.sleep(1500);
+        return freshIds(connection).contains(id) ? "failed: The watch kept it" : "ok 0";
     }
 
     // ---- turning the dial
