@@ -25,6 +25,7 @@ final class KeyPanel {
         addDialCode("66", "Watch_Scroll_Mode", "cursor");
         addDialCode("33", "Watch_Reply_Mode", "reply");
         addDialCode("44", "Watch_Books_Mode", "books");
+        addDialCode("77", "Watch_Letter_Mode", "letter");
     }
 
     private void addDialCode(String code, String name, String what) {

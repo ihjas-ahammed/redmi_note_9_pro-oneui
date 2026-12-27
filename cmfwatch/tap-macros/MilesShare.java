@@ -14,7 +14,7 @@ public final class MilesShare extends Activity {
         try {
             String name = getIntent().getStringExtra("clip");
             String jid = getIntent().getStringExtra("jid");
-            if (state != null || name == null || !name.matches(AudioShare.NAME) || jid == null || !jid.matches("[0-9]{1,20}@bot"))
+            if (state != null || name == null || !name.matches(AudioShare.NAME) || jid == null || !jid.matches("[0-9-]{1,40}@(bot|s\\.whatsapp\\.net|g\\.us|lid)"))
                 throw new IllegalArgumentException("Invalid Miles clip");
             File f = new File(AudioShare.dir(this), name);
             if (!f.isFile()) throw new IllegalArgumentException("Clip missing");
@@ -28,7 +28,7 @@ public final class MilesShare extends Activity {
             send.setClipData(ClipData.newRawUri("", uri));
             startActivity(send);
         } catch (Exception e) {
-            Toast.makeText(this, "Miles: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Voice message: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
         finish();
     }

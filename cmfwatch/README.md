@@ -18,7 +18,7 @@ Two related projects live here:
 | Path | What |
 |---|---|
 | `tools/` | Watchface builder (`cmfface.py`), renderer/validator (`render.py`), adb UI helper, bin inspectors. |
-| `faces/` | Face sources: `dotgrid` (installed), `azure`, `stack4` (Pastel Stack). Generated `png/` dirs are ignored; rebuild with each `make_assets.py` / `build.sh`. |
+| `faces/` | Face sources: `dotgrid` (installed), `azure`, `stack4` (Pastel Stack), `dial` (letter dial, installed). Generated `png/` dirs are ignored; rebuild with each `make_assets.py` / `build.sh`. |
 | `fonts/` | Google Sans Flex (OFL), used by the face generators. |
 | `hotspot-bridge/` | **Call Toggles** app (`dev.local.hotspot`): dial codes from the watch toggle phone settings. |
 | `muse-bridge/` | **Muse Watch** app (`dev.local.musebridge`): routes the watch mic/call audio; `audio/` has the boot overlay and checks. |
@@ -53,6 +53,7 @@ was pushed and is awaiting a result.
 | `66` | Crown mode: move through the phone's screen and press things, type, record |
 | `33` | Crown mode: answer notifications, also with the phone locked |
 | `44` | Crown mode: read a book from Play Books on the watch |
+| `77` | Crown mode: turn the letter dial on the Dial watchface, click to keep a letter |
 | `00` + keypad digits | Same, and the typed word becomes the first reply of that set. Keypad: 1=abcd 2=efg 3=hij 4=klm 5=nop 6=qrs 7=tuv 8=wxy 9=z; press a key n times for its nth letter, `0` ends a letter, `00` is a space. `00324404455` = "hello" |
 | `000` + code | A saved phrase (Tap Macros -> Saved phrases) becomes the first reply of the next set |
 | `00` | Next set of the watch's quick replies (10 sets of 10; wraps round). Reserved, cannot be a macro code |
@@ -154,7 +155,7 @@ Verified: pair as root, then a cold reboot re-paired by itself. Undo: rename `au
 
 ## Phone: Tap Macros (`tap-macros/`)
 
-Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 5.9 opens on
+Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 6.5 opens on
 **Macros**. Tap **+ New** to choose a starting app and record. Use **Stop & save** on the floating
 control to finish. The recorder drops the last contact so the Stop tap is excluded. Each card
 has playback and audio controls. Edit the dial code or delete a recording in **Settings**.
@@ -175,9 +176,9 @@ for the first sound, or waits for 2.5 continuous seconds of inactivity after det
 Only then do auto-close, call cancellation and deferred screen-off run. Continuous playback
 can hold the link until paused or until the Telecom deadline approaches.
 
-### Crown modes (5.9)
+### Crown modes (6.5)
 
-Dial `66`, `33` or `44` on the watch, then use the crown: turn to move, click to open, hold to go back or exit, and
+Dial `66`, `33`, `44` or `77` on the watch, then use the crown: turn to move, click to open, hold to go back or exit, and
 hold again within 5 seconds to turn it back on. The **Codes** tab in the app lists every code and move. While a mode
 is on, touch and auto-rotate are off and a screen that was off stays black. **The phone's power button ends it at once.**
 
@@ -185,6 +186,9 @@ is on, touch and auto-rotate are off and a screen that was off stays black. **Th
   only search, chats, messages and the message box. In a text box the crown types.
 * `33` lists notifications that can be answered and writes the reply. It needs no internet and works while locked.
 * `44` lists your latest Play Books titles, then shows the page three lines at a time and turns the real page along.
+* `77` turns a ring of letters on the **Dial** watchface. A click keeps the letter at the top, up to six, and two quick
+  clicks take one back. It borrows the watch's weather while it runs. `faces/dial` has the face.
+* In `66`, voice messages use the watch's Assistant button for the microphone: press it, speak, click to mute, hold to send.
 * Letters come likeliest first, from a [word list](tap-macros/README.words.md), the words Gboard has learned and the
   replies you send. These stay in the app's private storage.
 

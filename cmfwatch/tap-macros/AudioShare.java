@@ -39,7 +39,7 @@ public final class AudioShare extends ContentProvider {
         MatrixCursor c = new MatrixCursor(cols, 1);
         Object[] row = new Object[cols.length];
         for (int i = 0; i < cols.length; i++) {
-            if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) row[i] = "Voice to Miles." + (f.getName().endsWith(".ogg") ? "ogg" : "m4a");
+            if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) row[i] = (f.getName().startsWith("voice-") ? "Voice message." : "Voice to Miles.") + (f.getName().endsWith(".ogg") ? "ogg" : "m4a");
             else if (OpenableColumns.SIZE.equals(cols[i])) row[i] = f.length();
         }
         c.addRow(row);

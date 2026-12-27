@@ -90,11 +90,47 @@ final class WhatsApp {
                 || (n.isClickable() && ScreenCursor.clean(n.getContentDescription()).matches("(?i)voice message.*") && !id.contains("row"));
     }
 
-    /** The microphone beside the message box, or null. */
-    static AccessibilityNodeInfo voice(AccessibilityNodeInfo root) {
-        Found f = new Found();
-        look(root, f, 0);
-        return f.entry == null ? null : f.voice;
+    private static String texts(AccessibilityNodeInfo root, String id) {
+        for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(id.contains(":") ? id : root.getPackageName() + ":id/" + id))
+            if (n.isVisibleToUser() && n.getText() != null) return n.getText().toString().trim();
+        return "";
+    }
+
+    /** The name on top of the open chat, or "". */
+    static String title(AccessibilityNodeInfo root) {
+        String s = texts(root, "conversation_contact_name");
+        return s.isEmpty() ? texts(root, "hatch_theme_header_name") : s;
+    }
+
+    /** OK on "Share with NAME?", only when it names exactly this chat. */
+    static AccessibilityNodeInfo confirm(AccessibilityNodeInfo root, String chat) {
+        if (!texts(root, "android:id/message").equals("Share with " + chat + "?")) return null;
+        List<AccessibilityNodeInfo> ok = root.findAccessibilityNodeInfosByViewId("android:id/button1");
+        return ok.size() == 1 && ok.get(0).isEnabled() && ok.get(0).isVisibleToUser() ? ok.get(0) : null;
+    }
+
+    /** Android's own list of the chats WhatsApp offers for sharing. dumpsys hides the addresses, this file has them. */
+    static final String SHORTCUTS = "/data/system_ce/0/shortcut_service/packages/com.whatsapp.xml";
+
+    /** Addresses of the chats with exactly this name, out of that file. */
+    static List<String> addresses(String xml, String chat) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        java.util.regex.Matcher one = java.util.regex.Pattern.compile("<shortcut ([^>]*)>").matcher(xml);
+        while (one.find()) {
+            String id = value(one.group(1), "id"), name = value(one.group(1), "title");
+            if (id.matches("[0-9-]{3,40}@(s\\.whatsapp\\.net|g\\.us|lid|bot)") && name.trim().equals(chat)) out.add(id);
+        }
+        return new ArrayList<>(out);
+    }
+
+    private static String value(String tag, String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^| )" + name + "=\"([^\"]*)\"").matcher(tag);
+        if (!m.find()) return "";
+        java.util.regex.Matcher code = java.util.regex.Pattern.compile("&#(x?)([0-9a-fA-F]+);").matcher(m.group(1));
+        StringBuilder b = new StringBuilder();
+        while (code.find()) code.appendReplacement(b, java.util.regex.Matcher.quoteReplacement(new String(Character.toChars(Integer.parseInt(code.group(2), code.group(1).isEmpty() ? 10 : 16)))));
+        // Emoji may be written as two halves, which join again here.
+        return code.appendTail(b).toString().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
     }
 
     private static ScreenCursor.Item item(AccessibilityNodeInfo n, String label, String kind) {

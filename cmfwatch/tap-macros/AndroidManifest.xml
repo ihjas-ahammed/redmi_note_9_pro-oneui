@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="50" android:versionName="5.9">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="56" android:versionName="6.5">
  <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
@@ -22,7 +22,7 @@
   <package android:name="com.whatsapp"/>
  </queries>
  <queries><package android:name="com.spotify.music"/></queries>
-    <application android:label="Tap Macros" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
+    <application android:extractNativeLibs="true" android:label="Tap Macros" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
   <activity android:name=".Main" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>
@@ -35,8 +35,12 @@
   <service android:name="dev.local.watchrecorder.LocalLink" android:exported="true" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
    <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>
   </service>
+  <service android:name=".VoiceNote" android:exported="false" android:foregroundServiceType="microphone"/>
   <service android:name=".MilesAudio" android:exported="false" android:foregroundServiceType="microphone"/>
   <service android:name=".MuteMonitor" android:exported="false" android:foregroundServiceType="microphone"/>
+  <service android:name=".FaceAdd" android:exported="false" android:foregroundServiceType="specialUse">
+   <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Adding a watchface"/>
+  </service>
   <service android:name=".WatchKeys" android:exported="false" android:foregroundServiceType="specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started CMF crown and button mappings via paired reCMF"/>
   </service>

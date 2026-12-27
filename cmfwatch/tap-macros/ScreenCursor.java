@@ -25,8 +25,8 @@ import java.util.Set;
  * Requests: "move N", "click", "quit". Reply: position TAB count TAB kind TAB label (position 0 = message).
  * With a text box and its keyboard open the reply is "T" TAB name TAB text in base64, and these work:
  * "set TEXT" (base64), "send", "hide" and "check", answered with "K" while the box is still there.
- * "voice" holds and locks WhatsApp's microphone, "pause", "resume" and "end" press those buttons of whatever is
- * recording, and "rec" answers "R", 1 while the app in front records, then the watch mic: 1 muted, 0 open, -1 unknown.
+ * "pause", "resume" and "end" press those buttons of whatever is recording, "rec" answers "R", 1 while the app in
+ * front records, and "note" sends a finished voice clip to a WhatsApp chat.
  * On the home screen the reply to "move" and "click" is "H", since the app offers a list of apps instead;
  * "home" answers "H" or "N".
  */
@@ -102,10 +102,10 @@ public final class ScreenCursor {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length == 1 && args[0].equals("mictest")) { micTest(); System.exit(0); }
         ScreenCursor c = new ScreenCursor();
         try {
-            if (args.length > 0 && args[0].equals("test")) c.test(args.length > 1);
+            if (args.length == 2 && args[0].equals("asktest")) c.askTest(args[1]);
+            else if (args.length > 0 && args[0].equals("test")) c.test(args.length > 1);
             else { if (args.length > 1) c.home = args[1]; c.serve(Integer.parseInt(args[0])); }
         } finally {
             try { UiAutomation.class.getMethod("disconnect").invoke(c.ui); } catch (Exception ignored) {}
@@ -113,14 +113,30 @@ public final class ScreenCursor {
         }
     }
 
-    /** Root probe: whether the mute check may listen here. Counts only. */
-    private static void micTest() throws Exception {
-        WatchMic m = new WatchMic();
-        m.start(ReplayPower.context(), false);
-        Thread.sleep(1200);
-        System.out.println("mic state " + m.state() + " " + m.problem);
-        m.stop();
-        Thread.sleep(150);
+    /** Checks that WhatsApp asks before sharing, and names the right chat. Only the AI chat: others might send without asking. Always cancels. No names printed. */
+    private void askTest(String clip) throws Exception {
+        String xml = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(WhatsApp.SHORTCUTS)), java.nio.charset.StandardCharsets.UTF_8);
+        for (String kind : new String[]{"bot"}) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("<shortcut id=\"([0-9-]+@" + kind + ")\"[^>]* title=\"([^\"&]+)\"").matcher(xml);
+            if (!m.find()) { System.out.println(kind + ": none"); continue; }
+            String name = m.group(2).trim();
+            System.out.println(kind + ": chats with this name " + WhatsApp.addresses(xml, name).size());
+            Root.sh("am start -W -n dev.local.macros/.MilesShare --es clip " + clip + " --es jid " + m.group(1));
+            String saw = "no question";
+            for (int i = 0; i < 40; i++) {
+                Thread.sleep(150);
+                AccessibilityNodeInfo root = front();
+                if (root == null || !WhatsApp.is(String.valueOf(root.getPackageName()))) continue;
+                List<AccessibilityNodeInfo> msg = root.findAccessibilityNodeInfosByViewId("android:id/message");
+                if (msg.isEmpty()) continue;
+                saw = WhatsApp.confirm(root, name) != null ? "asked, right name" : "asked something else: " + String.valueOf(msg.get(0).getText()).replace(name, "<name>").replaceAll("[0-9]", "9");
+                break;
+            }
+            System.out.println(kind + ": " + saw);
+            for (int i = 0; i < 2; i++) { Root.sh("input keyevent 4"); Thread.sleep(500); }
+            Root.sh("input keyevent KEYCODE_HOME");
+            Thread.sleep(800);
+        }
     }
 
     /** Timings and where each label came from. Prints labels only when asked to. */
@@ -247,9 +263,11 @@ public final class ScreenCursor {
             return move(0);
         }
         if (command.equals("home")) return atHome ? "H" : "N";
-        if (command.equals("voice")) return voice();
-        if (command.equals("rec") || command.equals("still")) return rec();
-        if (command.equals("mic")) { if (mic != null) mic.stop(); mic = new WatchMic(); mic.start(ReplayPower.context(), true); return "K"; }
+        if (command.equals("rec")) return "R\t" + (recording() ? 1 : 0);
+        if (command.startsWith("note ")) {
+            String[] p = command.split(" ");
+            return note(p[1], new String(java.util.Base64.getDecoder().decode(p[2]), java.nio.charset.StandardCharsets.UTF_8));
+        }
         if (command.equals("pause") || command.equals("resume")) return pause(command.equals("pause"));
         if (command.equals("end")) return end();
         AccessibilityNodeInfo box = box();
@@ -306,7 +324,10 @@ public final class ScreenCursor {
         synchronized (this) { it = current; }
         if (it == null) return "0\t0\t\tTurn the crown to pick something first";
         if (it.kind.equals("Message")) return "0\t0\t\t" + it.label;
-        if (it.kind.equals("Record")) return "V";
+        if (it.kind.equals("Record")) {
+            AccessibilityNodeInfo root = front();
+            return "V\t" + java.util.Base64.getEncoder().encodeToString((root == null ? "" : WhatsApp.title(root)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
         pressed = it;
         if (it.key != 0) Root.sh("input keyevent " + it.key);
         else {
@@ -347,7 +368,6 @@ public final class ScreenCursor {
 
     // ---- recording
 
-    private WatchMic mic;
     private Item pressed; // the latest button pressed, which may be the one that started a recording
     private java.lang.reflect.Method recorderUid;
 
@@ -365,30 +385,27 @@ public final class ScreenCursor {
         return false;
     }
 
-    private String rec() throws Exception { return "R\t" + (recording() ? 1 : 0) + "\t" + (mic == null ? -1 : mic.state()); }
-
-    private void touch(int action, long down, float x, float y) {
-        android.view.MotionEvent e = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
-        e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-        ui.injectInputEvent(e, true);
-        e.recycle();
-    }
-
-    /** WhatsApp only records while its microphone is held, so hold it and slide up onto the lock. */
-    private String voice() throws Exception {
-        AccessibilityNodeInfo root = front(), n = root == null ? null : WhatsApp.voice(root);
-        if (n == null) return "0\t0\tNot recording\tNo microphone button here";
-        Rect r = boxOf(n), page = boxOf(root);
-        float x = r.exactCenterX(), y = r.exactCenterY(), far = page.height() * 0.4f;
-        long down = SystemClock.uptimeMillis();
-        touch(android.view.MotionEvent.ACTION_DOWN, down, x, y);
-        try {
-            Thread.sleep(700);
-            for (int i = 1; i <= 20; i++) { touch(android.view.MotionEvent.ACTION_MOVE, down, x, y - far * i / 20); Thread.sleep(20); }
-            Thread.sleep(200);
-        } finally { touch(android.view.MotionEvent.ACTION_UP, down, x, y - far); }
-        for (int i = 0; i < 15 && !recording(); i++) Thread.sleep(100);
-        return rec();
+    /** Shares a finished clip to the chat it was made for, and only confirms WhatsApp's question if it names that chat. */
+    private String note(String clip, String chat) throws Exception {
+        if (!clip.matches(AudioShare.NAME)) return "0\t0\tNot sent\tNo clip";
+        List<String> ids = WhatsApp.addresses(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(WhatsApp.SHORTCUTS)), java.nio.charset.StandardCharsets.UTF_8), chat);
+        if (ids.size() != 1) return "0\t0\tNot sent\t" + (ids.isEmpty() ? "Could not find the address of " : "More than one chat is called ") + chat;
+        String out = Root.sh("am start -W -n dev.local.macros/.MilesShare --es clip " + clip + " --es jid " + ids.get(0));
+        if (!out.contains("Status: ok")) return "0\t0\tNot sent\tCould not open WhatsApp";
+        boolean asked = false;
+        for (long until = SystemClock.uptimeMillis() + 9000; SystemClock.uptimeMillis() < until; Thread.sleep(150)) {
+            AccessibilityNodeInfo root = front();
+            if (root == null || !WhatsApp.is(String.valueOf(root.getPackageName()))) continue;
+            if (asked) {
+                if (!WhatsApp.title(root).equals(chat)) continue;
+                Thread.sleep(1200); // it copies the clip
+                refresh();
+                return "0\t0\tSent\tVoice message to " + chat;
+            }
+            AccessibilityNodeInfo ok = WhatsApp.confirm(root, chat);
+            if (ok != null) asked = ok.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        }
+        return asked ? "0\t0\tMaybe sent\tLook in WhatsApp" : "0\t0\tNot sent\tWhatsApp did not ask to share with " + chat;
     }
 
     private List<Item> buttons() {
@@ -421,14 +438,13 @@ public final class ScreenCursor {
 
     private String pause(boolean pause) throws Exception {
         Item it = pick2(buttons(), pause ? PAUSE : RESUME);
-        if (it == null) return pause ? "0\t0\tMuted\tThis app has no pause, so it records silence" : "0\t0\tRecording\tClick pauses · hold or End finishes";
+        if (it == null) return "0\t0\tNo " + (pause ? "pause" : "resume") + " button found\tTurn to pick one yourself, click presses it";
         press(it);
-        return pause ? "0\t0\tPaused\tUnmute or click to go on" : "0\t0\tRecording\tClick pauses · hold or End finishes";
+        return pause ? "0\t0\tPaused\tClick goes on · hold finishes" : "0\t0\tRecording\tClick pauses · hold finishes";
     }
 
     /** WhatsApp: send it. Anywhere else: press stop, done or save, or the button that began it. */
     private String end() throws Exception {
-        if (mic != null) { mic.stop(); mic = null; }
         AccessibilityNodeInfo root = front();
         boolean chat = root != null && WhatsApp.is(String.valueOf(root.getPackageName()));
         List<Item> all = buttons();
@@ -436,11 +452,11 @@ public final class ScreenCursor {
         if (chat) { for (Item b : all) if (isSend(b)) it = b; }
         else it = pick2(all, END);
         if (it == null && !chat && pressed != null && pressed.node != null && pressed.node.refresh()) it = pressed;
-        if (it == null) return "0\t0\tStill recording\tNo stop button found. Finish it on the phone";
+        if (it == null) return "0\t0\tStill recording\tNo stop button found. Turn to pick one, click presses it";
         press(it);
         for (int i = 0; i < 15 && recording(); i++) Thread.sleep(100);
         refresh();
-        if (recording()) return "0\t0\tStill recording\tFinish it on the phone";
+        if (recording()) return "0\t0\tStill recording\tTurn to pick a button, click presses it";
         return chat ? "0\t0\tSent\tVoice message" : "0\t0\tRecording\tstopped";
     }
 

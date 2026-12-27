@@ -65,6 +65,7 @@ public final class MusicBridge extends NotificationListenerService {
 
     @Override public void onListenerConnected() {
         live = this;
+        LockWidget.ensure(this);
         if (session != null) return;
         hideShortcutCalls();
         session = new MediaSession(this, "TapMusic");

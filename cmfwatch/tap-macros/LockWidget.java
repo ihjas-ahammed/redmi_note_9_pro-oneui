@@ -25,6 +25,12 @@ public class LockWidget extends AppWidgetProvider {
         refresh(c);
     }
 
+    /** While the widget says OFF its service must run: after a restart, an update, or if Android ended it. */
+    static void ensure(Context c) {
+        if (skipping(c)) try { c.startForegroundService(new Intent(c, UnlockService.class)); }
+        catch (Exception e) { android.util.Log.w("Unlock", "could not start: " + e.getClass().getSimpleName()); }
+    }
+
     static void refresh(Context c) {
         AppWidgetManager manager = AppWidgetManager.getInstance(c);
         RemoteViews views = new RemoteViews(c.getPackageName(),
@@ -48,7 +54,7 @@ public class LockWidget extends AppWidgetProvider {
             else if (LockSecret.saved(c)) set(c, true);
             else c.startActivity(new Intent(c, LockSetup.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
-            if (skipping(c)) c.startForegroundService(new Intent(c, UnlockService.class));
+            ensure(c);
             refresh(c);
         } else super.onReceive(c, i);
     }

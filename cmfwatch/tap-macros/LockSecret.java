@@ -35,7 +35,7 @@ final class LockSecret {
         byte[] data = cipher.doFinal(password.getBytes(StandardCharsets.UTF_8));
         LockWidget.prefs(c).edit()
                 .putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
-                .putString("data", Base64.encodeToString(data, Base64.NO_WRAP)).commit();
+                .putString("data", Base64.encodeToString(data, Base64.NO_WRAP)).remove("wrong").commit();
     }
 
     static String load(Context c) throws Exception {
@@ -45,8 +45,6 @@ final class LockSecret {
         return new String(cipher.doFinal(Base64.decode(LockWidget.prefs(c).getString("data", ""),
                 Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
-
-    static void clear(Context c) { LockWidget.prefs(c).edit().remove("data").remove("iv").commit(); }
 
     /** Single-quoted for the shell. */
     static String quote(String s) { return "'" + s.replace("'", "'\\''") + "'"; }

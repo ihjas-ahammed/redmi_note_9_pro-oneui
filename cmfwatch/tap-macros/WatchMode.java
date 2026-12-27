@@ -2,8 +2,8 @@ package dev.local.macros;
 
 /** What the crown does while a special watch mode is on. The normal shortcuts are paused meanwhile. */
 interface WatchMode {
-    /** Their names, also the flag in the macro entry that holds the dial code: 66, 33 and 44. */
-    java.util.List<String> ALL = java.util.List.of("cursor", "reply", "books");
+    /** Their names, also the flag in the macro entry that holds the dial code: 66, 33, 44 and 77. */
+    java.util.List<String> ALL = java.util.List.of("cursor", "reply", "books", "letter");
 
     void turn(int steps);
     /** Which click of a quick series this is: 1, then 2 and 3 for a double and triple click. */

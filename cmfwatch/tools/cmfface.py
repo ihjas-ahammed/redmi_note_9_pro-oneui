@@ -105,8 +105,10 @@ def element_payload(b, el):
     if 'max' in el:
         mx = el['max']
     if t == 'image':
-        paths = el['images'] if 'images' in el else [el['image']]
+        paths = el['run'] if 'run' in el else el['images'] if 'images' in el else [el['image']]
         ids = b.imglist(paths)
+        if 'run' in el:  # one picture of a list another element uses, to keep it loaded
+            ids = [ids[el['at']]]; paths = [paths[el['at']]]
         w, h = b.load(paths[0]).size
         kind, extra = 0x30, b''
     elif t == 'number':
@@ -125,6 +127,9 @@ def element_payload(b, el):
         kind, extra = 0x70, rec(0x05, struct.pack('<BHH', 1, px, py))
     else:
         raise SystemExit(f'unknown element type {t}')
+    if 'when' in el:  # shown only while all of [source, op, number] hold; op 1 ==, 2 !=, 3 >, 4 <, 5 >=, 6 <=
+        extra += rec(0x02, bytes([len(el['when'])]) + b''.join(
+            bytes([src_, op]) + (n & 0xFFFFFF).to_bytes(3, 'little') for src_, op, n in el['when']))
     head = struct.pack('<HHHH', el.get('x', 0), el.get('y', 0), w, h) + b'\0' * 5 \
         + struct.pack('<H', src) + struct.pack('<I', mx)[:3]
     return kind, head, ids, extra

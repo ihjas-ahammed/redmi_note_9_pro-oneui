@@ -14,6 +14,10 @@ public class WhatsAppTest {
         if (!WhatsApp.isHint("Message") || !WhatsApp.isHint("Ask Meta AI or Search") || WhatsApp.isHint("Hello")) throw new AssertionError();
         java.util.List<String> l = java.util.Arrays.asList("Bookmark", "Pause recording", "Stop", "Save the date", "Don't stop");
         if (ScreenCursor.pick(l, ScreenCursor.PAUSE) != 1 || ScreenCursor.pick(l, ScreenCursor.END) != 2 || ScreenCursor.pick(l, ScreenCursor.RESUME) != -1) throw new AssertionError();
+        String xml = "<shortcut id=\"911234500001@lid\" activity=\"x\" title=\"Physics &amp; Maths &#128512;\" titleid=\"0\"><shortcut id=\"120363000000000001@g.us\" title=\"Class 10\">"
+                + "<shortcut id=\"911234500002@lid\" title=\"Class 10\"><shortcut id=\"open_camera\" title=\"Camera\">";
+        if (!WhatsApp.addresses(xml, "Physics & Maths \uD83D\uDE00").equals(java.util.List.of("911234500001@lid"))) throw new AssertionError(WhatsApp.addresses(xml, "Physics & Maths \uD83D\uDE00"));
+        if (WhatsApp.addresses(xml, "Class 10").size() != 2 || !WhatsApp.addresses(xml, "Class").isEmpty() || !WhatsApp.addresses(xml, "Camera").isEmpty()) throw new AssertionError("names must match whole");
         System.out.println("WhatsApp message tests passed");
     }
 }

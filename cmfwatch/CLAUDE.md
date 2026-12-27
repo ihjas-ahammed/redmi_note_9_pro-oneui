@@ -143,14 +143,21 @@ Details in `README.md` and `docs/quick-reply-notes.md`. Build each app with its 
 
 ## Watchface limits and live data from the phone (firmware 1.0.0.73, 27 Dec 2026)
 
-Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmware/appdis.py). **Not tried on the watch** unless noted. The installed firmware version is still unverified.
+Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmware/appdis.py). The watch reports the same version, **1.0.0.73**. Temperature, weather type, UV, AQI and the comparisons below are in use on the watch (see [Dial](#letter-dial-dial-77-tap-macros-65-27-dec-2026)); the rest is not tried unless noted.
 
 **How many faces:** 7 at most = 6 faces + 1 photo album face (id -1). Adding is refused when the list holds more than 6 entries, or already 6 that are not the album (`FUN_100de10c`, `FUN_100dcfa8`). Built-in faces (ids 273-277, 280) share those 6 places. The last face can't be deleted. A full watch takes the whole upload and refuses at the end with `0x0A`.
 
 **What a face can draw:** digits and pre-made pictures only, no text. The source value drives:
 - a picture list: `index = value % count`, **count is one byte, so 255 at most** (`0x101b7810`). Negative values are made positive first.
 - a number: decimal digits with one shared 10-picture set.
-- meta byte 10 (flags, `0x100daafc`): `flags & 7` = 0-5 are comparisons of the value with the signed 24-bit number in meta 11-13 (a widget shows only when it holds), 7 picks decimal digit n, bit 3 means a constant. Tag `0x02` is a list of such conditions, all of which must hold. No other arithmetic.
+- meta byte 10 (flags, `0x100daafc`): `flags & 7` compares the value with the signed 24-bit number in meta 11-13 and hides the widget unless it holds: **0 always, 1 ==, 2 !=, 3 >, 4 <, 5 >=, 6 <=** (checked by running `0x101b765a`; 4 and 5 are easy to swap), 7 picks decimal digit n, bit 3 means a constant. Tag `0x02` is a list of such conditions, all of which must hold: count, then 5 bytes each (source, op, number). In a spec: `"when": [[source, op, number], ...]`. No other arithmetic.
+- a hand: angle = value in tenths of a degree, 1 picture (or 15). AQI is cut to 99 for a hand and to 999 for a picture list; temperatures are not cut, so °F reaches 31 degrees.
+
+**How often a face redraws:** once a second, unless one of its sources asks for more; the fastest one counts for the whole face. Sources that only do that: `0x81` 20 ms, `0x3d` 50 ms, `0x47` 100 ms, `0x3e` 200 ms, `0x3f` 500 ms. Put a 2x2 dot on `0x3d`. Pictures that did not change are not drawn again.
+
+**Memory:** pictures and screen buffers share 6.8 MB. A picture is unpacked when it becomes visible and dropped when hidden, unless another visible widget uses the same one. Element x is rounded down to even.
+
+**What froze the watch (27 Dec, 21:02):** the first dial that really turned: 462x462 pictures turned as hands, looked at every 20 ms, three loaded, 37 weather messages a second. Which of these did it is unknown. Don't go back to that. After the crash that face was gone from the watch's list. Published faces have up to 161 elements.
 
 **Sources the phone can set.** Getter table at `0x101F371C`, ids 0x00-0x8d. Phone commands are in reCMF's `CmfCommand`.
 
@@ -169,7 +176,9 @@ Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmw
 
 - Weather is one message (`WEATHER_SET_1`): today + 6 days of (type, now, high, low, humidity, AQI u16, UV, wind), 24 hours of (temperature, type), 32 bytes place name, 7 sunrise/sunset times. The watch does not check these. Temperatures read as "no data" while the place name is empty.
 - **Goals are checked** (`0x100ce544`) and the whole message is refused outside: steps 2000-30000, distance 1000-99000 m, calories 100-5000, exercise 30-90, stand 6-16, hours 6-12.
-- Not available to faces: humidity, UV, wind, notifications, music, connection state, any text. AQI (0x8b) was not checked.
+- **Weather is only kept in RAM**, so sending it often does not wear the flash. The message is 199 bytes, one Bluetooth packet, and the watch does not answer it.
+- UV is `0x8a` (0-255) and AQI `0x8b` (16 bit). Both read 0 while the weather type is 0.
+- Not available to faces: humidity, wind, notifications, music, connection state, any text.
 - Steps, heart rate, SpO2, sleep and battery come from the watch.
 
 **Sending words through numbers** (costs the real weather, sun times or goals):
@@ -177,7 +186,12 @@ Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmw
 - With the 3 temperatures and the weather type too: 12 letters at most, about 9 comfortably, or 4 more word slots (156 usable values per temperature, 255 for the type).
 - **Best for sentences:** up to 255 finished sentences as pictures, chosen by the weather type alone. Sun times and goals stay real.
 - For free text use a notification (below).
-- Unknown: how fast a face redraws after a push, and whether goals are written to flash each time. Test with one number first.
+- Unknown: whether goals are written to flash each time.
+
+**Installing without tapping (root):** reCMF's `WatchService` takes `-a dev.recmf.action.INSTALL_WATCHFACE --es dev.recmf.extra.WATCHFACE_URI file:///data/data/dev.recmf.debug/cache/X.bin --ei dev.recmf.extra.WATCHFACE_REPLACES INDEX` and `-a dev.recmf.action.SET_WATCHFACE --ei dev.recmf.extra.WATCHFACE_INDEX N` (both count from 0). About 3.4 KB/s.
+- **Read the list first, every time.** An index can mean another face than a minute ago. That is how the built-in face 274 was overwritten.
+- **Prefer adding.** The watch adds a face when the id to replace is 0. `am start-foreground-service -n dev.local.macros/.FaceAdd --es file PATH` does that and refuses without a free place; without `file` it logs the list (`logcat FaceAdd:W`).
+- Check a new face first with [tools/firmware/runface.py](tools/firmware/runface.py): it runs the watch's own weather and face code on the file (needs unicorn and the real `app.bin`, not the git-lfs pointer). Its checks are written for the Dial face; the user does not want the slow browser emulator.
 
 ## Watch notification popup (firmware 1.0.0.73)
 
@@ -185,23 +199,32 @@ Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmw
 - reCMF passes at most 64 bytes of title and 128 bytes of text, so the box is the real limit: about 60 letters.
 - `tap-macros/Lines.java` measures text with the font's own widths (`res/raw/watchfont.bin`, made by [tools/firmware/watchfont.py](tools/firmware/watchfont.py)) for a 340 px box and lets the watch break the lines. **Don't send line breaks:** lines broken on the phone came out misaligned, and the user asked for whole cards instead of line-by-line scrolling.
 
-## Crown modes: 66, 33, 44 (Tap Macros 5.9, Call Toggles 2.4, 27 Dec 2026)
+## Crown modes: 66, 33, 44, 77 (Tap Macros 6.5, Call Toggles 2.4, 27 Dec 2026)
 
 User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in step with any change.
 
-- `WatchKeys` holds one `WatchMode`: `ScrollMode` (66, screen reading in `ScreenCursor`, WhatsApp layout in `WhatsApp`), `ReplyMode` (33), `BooksMode` (44, `BookPage` reads Play Books). A mode is a `.meta` with `number` and `cursor`, `reply` or `books` = 1. Root helpers talk over `HelperLink`. Only one UiAutomation can exist at a time.
+- `WatchKeys` holds one `WatchMode`: `ScrollMode` (66, screen reading in `ScreenCursor`, WhatsApp layout in `WhatsApp`), `ReplyMode` (33), `BooksMode` (44, `BookPage` reads Play Books) or `LetterMode` (77, [below](#letter-dial-dial-77-tap-macros-65-27-dec-2026)). A mode is a `.meta` with `number` and `cursor`, `reply`, `books` or `letter` = 1. Root helpers talk over `HelperLink`. Only one UiAutomation can exist at a time.
 - **Crown codes:** press 0x20000001, click release 0x04000001, long press 0x10000001 (about 0.5 s), hold 0x00200001 (2 s), long release 0x02000001, turn 30 / 31. In a quick series the second release comes late and the third is often lost, so clicks 2 and 3 count on press (`Crown`). One flick of the crown can send two turns 0.25 s apart.
 - **What the user wants:** hold = back or exit, hold again within 5 s = back on without dialling, double click = Back or delete, triple = cancel typing. Exiting 66 always goes Home. Letters likeliest first (never A-Z), then numbers, then symbols, space one turn back.
 - **While a mode is on** (`Panel`, root): touch is blocked (EVIOCGRAB on `fts_ts`), auto-rotate is off, and a screen that was off stays black. The power button or a ringing call ends the mode and gives everything back. Never remove that failsafe. Code 9 does not block touch; the user was asked and hasn't answered.
-- **Lock screen:** the user's lock widget set to OFF means the phone unlocks itself when the screen turns on (`UnlockService`). Never tell the user to unlock.
+- **Lock screen:** the user's lock widget set to OFF means the phone unlocks itself when the screen turns on (`UnlockService`). Never tell the user to unlock. **Only a tap on the widget may turn it off** (user's rule): nothing in the code does so or forgets the password. It waits for the password box, retries when the typing did not arrive (it goes nowhere under Samsung's accidental touch screen, `UnintentionalLcdOn`), and after 2 passwords that Android itself counted as wrong it only pauses until the next manual unlock. After a restart the first unlock is by hand.
 - **Black without a flash:** Android lights the backlight about 0.7 s before a helper can cut the panel's power. Hold `/sys/class/backlight/panel0-backlight/bl_power` at 4 from before the wake; Android sets it back to 0 on every display enable, so keep writing it. A normal off/on always restores the light.
 - **Launching a helper through loopback adb** needs `& sleep 0.4` at the end. Without it the helper can die with the shell before `setsid` runs. This was the cause of "Phone is locked" and of dials lighting the screen.
 - **Play Books:** `books.db` (copied, read, deleted) lists the books. The words of the open page are in the text view `left_page` (and `right_page`), pages turn with the scroll actions of `book_view`. Checked over 8 pages against the book's own text: nothing missing. Scanned books have no words.
-- **Recording in 66:** WhatsApp refuses to start during a call, so its recorder starts first and the watch is called afterwards. That order is **untested**. The self-placed call to the watch itself connected in 0.8 s.
-- **Test hooks (root):** `am start-foreground-service -n dev.local.macros/.WatchKeys -a cursor|reply|books`, `-a key --ei code N`, `-a stop`. `BookPage test next,prev` prints lengths and timings only. Don't run them, and don't install, while the user is in a mode: check for `BookPage` or `ScreenCursor` in `ps` first.
+- **Recording in 66** makes no call. In a WhatsApp chat, Record waits for the watch's **Assistant** button, which opens the watch's microphone through Muse Watch (`AssistantMic` sets `watch_mic_mode` to 1 meanwhile). `VoiceNote` records, click mutes, hold sends, 3 clicks throw away. The clip is shared to the chat's address from Android's shortcut file (`WhatsApp.SHORTCUTS`; dumpsys hides the ids), which holds only about 26 chats, and only a question naming exactly that chat is confirmed. In other apps click looks for pause and hold for stop; if there is none, the crown moves through the buttons. **Not tried by the user yet.** WhatsApp's own recorder refuses during calls and while the watch's microphone is open.
+- **Test hooks (root):** `am start-foreground-service -n dev.local.macros/.WatchKeys -a cursor|reply|books|letter`, `-a key --ei code N`, `-a stop`. `BookPage test next,prev` prints lengths and timings only. Don't run them, and don't install, while the user is in a mode: check `dumpsys activity services dev.local.macros/.WatchKeys` for a ServiceRecord and stop there if there is one.
 - **Quick codes:** `Fast.java` ends the call in about 40 ms and then runs the macro. Presenter moved from 9 to 8; 9 toggles the crown shortcuts.
 - **Call Toggles is built from smali** (`hotspot-bridge/app/build.sh`), because the 1.7 on the phone was newer than the Java here. `Fast.java` is compiled in; change the other classes in both places.
 - **Waiting for a reboot:** [dial-gate](phone-fixes/dial-gate/) (Bluetooth no longer pauses music for shortcut codes).
+
+## Letter dial: dial 77 (Tap Macros 6.5, 27 Dec 2026)
+
+The first stage of a bigger plan of the user's. A ring of letters turns with the crown; a click keeps the letter at the top, up to 6; a quick double click takes one back; hold exits. The user asked for: small files, 3 updates per letter, smooth, no big complexity, letters at the edge.
+
+- **Face:** [faces/dial](faces/dial/), 42 KB, 139 elements, added as id 411 in place 6. Every letter is stored once (52 ring tiles, 28 word tiles) and shared: slot k uses the run of 26 pictures starting at letter k. 3 sets of 26 slots, one per step, shown by conditions. 51 elements under the background keep the tiles loaded. What each weather field means is listed at the top of `make_assets.py`; `WatchLink.fill` writes it. Values start at 52 or 54 so real weather shows the resting dial.
+- **Phone:** `LetterMode` keeps the word, `LinkClient` talks to `WatchLink`, which runs **inside reCMF**: `native/agent.c` is loaded with `am attach-agent` (reCMF is a debug build and its signing key is not in every checkout) and starts the class from our APK. Nothing of reCMF changes on disk; after it restarts, the next use loads it again. Bump `WatchLink.VERSION` with every change.
+- `WatchLink` glides with a critically damped spring, sends every 60 ms and only when the picture changes, over its own GATT client without answers, so reCMF's own writes never fail. At the end the dial goes back to A and the real weather is sent.
+- **Checked:** the firmware's code shows all 78 positions and 300 random words correctly (`runface.py`); live turns, clicks and a spin with the watch still answering. **Open:** whether a crown click on the face also opens something on the watch; whether to delete the older heavy dial (id 410, slot 1) and bring back built-in face 274.
 
 ## Next steps (pending)
 1. Hear back how Pastel Stack installs or looks on the watch, and adjust.
