@@ -35,6 +35,7 @@ public class Main extends Activity {
     final Scripts editor = new Scripts(this);
     EditText name;
     String appPkg, appAct, appLabel;
+    boolean appStay; // no app: act on whatever is on screen, without going Home
     TextView appTile;
     CheckBox fresh;
     TextView countTxt;
@@ -56,8 +57,9 @@ public class Main extends Activity {
     }
 
     static final int SURFACE = 0xFF292B30, INK = 0xFF10251B;
-    LinearLayout library, replies, keys;
-    TextView keysTab;
+    LinearLayout library, replies, keys, codes;
+    TextView keysTab, codesTab;
+    private final Guide guide = new Guide(this);
     final KeyPanel keyPanel = new KeyPanel(this);
     TextView macrosTab, repliesTab, libraryTitle;
     ScrollView page;
@@ -145,7 +147,9 @@ public class Main extends Activity {
         keys.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
         library.setVisibility(index != 0 ? View.GONE : View.VISIBLE);
         replies.setVisibility(showReplies ? View.VISIBLE : View.GONE);
-        TextView[] tabs = {macrosTab, repliesTab, keysTab};
+        codes.setVisibility(index == 3 ? View.VISIBLE : View.GONE);
+        if (index == 3) guide.refresh();
+        TextView[] tabs = {macrosTab, repliesTab, keysTab, codesTab};
         for (TextView tab : tabs) {
             boolean selected = tab == tabs[index];
             tab.setSelected(selected);
@@ -179,10 +183,12 @@ public class Main extends Activity {
         tabs.setBackground(round(CARD, dp(18)));
         macrosTab = button("Macros", CARD, TEXT);
         repliesTab = button("Replies", CARD, DIM);
-        keysTab = button("Watch keys", CARD, DIM);
-        keysTab.setPadding(dp(4), dp(8), dp(4), dp(8));
+        keysTab = button("Keys", CARD, DIM);
+        codesTab = button("Codes", CARD, DIM);
+        for (TextView t : new TextView[]{macrosTab, repliesTab, keysTab, codesTab}) { t.setPadding(dp(4), dp(8), dp(4), dp(8)); t.setMaxLines(1); }
         tabs.addView(macrosTab, weight(0)); tabs.addView(repliesTab, weight(4));
-        tabs.addView(keysTab, weight(4));
+        tabs.addView(keysTab, weight(4)); tabs.addView(codesTab, weight(4));
+        codesTab.setOnClickListener(v -> selectPage(3));
         macrosTab.setOnClickListener(v -> selectPage(0));
         repliesTab.setOnClickListener(v -> selectPage(1));
         keysTab.setOnClickListener(v -> selectPage(2));
@@ -197,6 +203,7 @@ public class Main extends Activity {
         library = column(); replies = column();
         body.addView(library); body.addView(replies);
         keys = column(); body.addView(keys); keyPanel.build();
+        codes = column(); body.addView(codes); guide.build(codes);
         libraryTitle = label("", 14, DIM, true);
         scripts = column();
         library.addView(scripts);
@@ -221,7 +228,7 @@ public class Main extends Activity {
         phrases.addView(plus, below(8));
         replies.addView(phrases, below(14));
         showPhrases();
-        selectPage(b != null ? b.getInt("page") : (getIntent().getBooleanExtra("keys", false) ? 2 : 0));
+        selectPage(b != null ? b.getInt("page") : (getIntent().getBooleanExtra("codes", false) ? 3 : getIntent().getBooleanExtra("keys", false) ? 2 : 0));
         setContentView(root);
     }
 
@@ -241,13 +248,13 @@ public class Main extends Activity {
         LinearLayout box = column();
         name = field("", "Macro name (optional)", false);
         box.addView(name);
-        appPkg = null; appAct = null; appLabel = null;
+        appPkg = null; appAct = null; appLabel = null; appStay = false;
         appTile = button("", SURFACE, TEXT);
         appTile.setCompoundDrawablePadding(dp(10));
         appTile.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         appTile.setOnClickListener(v -> pickApp());
         fresh = new CheckBox(this);
-        fresh.setText("Restart app before recording and replay");
+        fresh.setText("Restart app first (untick to resume it)");
         fresh.setTextColor(TEXT); fresh.setChecked(true); fresh.setMinHeight(dp(48));
         showApp();
         box.addView(caption("Start from"), below(14));
@@ -530,6 +537,13 @@ public class Main extends Activity {
         speedRow.addView(caption("Speed"), weight(0));
         speedRow.addView(sp);
         box.addView(speedRow, below(4));
+        Switch resume = toggle("Resume app without restarting", "0".equals(m.getProperty("fresh")));
+        if (m.getProperty("pkg") != null) {
+            box.addView(resume, below(10));
+            box.addView(caption("If the app is already in front, the action runs straight away."));
+        }
+        Switch here = toggle("Run on current screen (don't go Home)", "1".equals(m.getProperty("stay")));
+        if (m.getProperty("pkg") == null) box.addView(here, below(10));
         Switch block = guardSwitch(m);
         box.addView(block, below(10));
         box.addView(caption(GUARD_HINT));
@@ -567,6 +581,8 @@ public class Main extends Activity {
                 cd.setError("Enter 0–30 seconds"); cd.requestFocus(); return;
             }
             m.setProperty("countdown", seconds);
+            if (m.getProperty("pkg") != null) m.setProperty("fresh", resume.isChecked() ? "0" : "1");
+            else m.setProperty("stay", here.isChecked() ? "1" : "0");
             m.setProperty(TouchGuard.OPTION, block.isChecked() ? "1" : "0");
             m.setProperty("speed", speeds[sp.getSelectedItemPosition()]);
             m.setProperty("autoclose", close.isChecked() ? "1" : "0");
@@ -583,7 +599,7 @@ public class Main extends Activity {
 
     void showApp() {
         if (appPkg == null) {
-            appTile.setText("Home screen  \u25BE");
+            appTile.setText((appStay ? "Current screen (no app)" : "Home screen") + "  \u25BE");
             appTile.setCompoundDrawables(null, null, null, null);
             fresh.setVisibility(View.GONE);
         } else {
@@ -604,7 +620,7 @@ public class Main extends Activity {
         java.util.Collections.sort(apps, (x, y) -> x.loadLabel(pm).toString().compareToIgnoreCase(y.loadLabel(pm).toString()));
         final ListView lv = new ListView(this);
         lv.setAdapter(new BaseAdapter() {
-            public int getCount() { return apps.size() + 1; }
+            public int getCount() { return apps.size() + 2; }
             public Object getItem(int i) { return null; }
             public long getItemId(int i) { return i; }
             public View getView(int i, View c, ViewGroup parent) {
@@ -613,8 +629,13 @@ public class Main extends Activity {
                 t.setPadding(dp(18), dp(10), dp(18), dp(10));
                 t.setCompoundDrawablePadding(dp(14));
                 t.setGravity(Gravity.CENTER_VERTICAL);
-                if (i == 0) { t.setText("No app (start from Home)"); return t; }
-                ResolveInfo r = apps.get(i - 1);
+                if (i < 2) {
+                    t.setText(i == 0 ? "No app \u00B7 stay on current screen" : "No app \u00B7 start from Home");
+                    t.setCompoundDrawables(null, null, null, null);
+                    t.setMinHeight(dp(52));
+                    return t;
+                }
+                ResolveInfo r = apps.get(i - 2);
                 t.setText(r.loadLabel(pm));
                 Drawable d = r.loadIcon(pm);
                 d.setBounds(0, 0, dp(36), dp(36));
@@ -625,9 +646,10 @@ public class Main extends Activity {
         final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("App to open").setView(lv).setNegativeButton("Cancel", null).create();
         lv.setOnItemClickListener((p, v, i, id) -> {
-            if (i == 0) { appPkg = null; appAct = null; appLabel = null; }
+            appStay = i == 0;
+            if (i < 2) { appPkg = null; appAct = null; appLabel = null; }
             else {
-                ResolveInfo r = apps.get(i - 1);
+                ResolveInfo r = apps.get(i - 2);
                 appPkg = r.activityInfo.packageName; appAct = r.activityInfo.name; appLabel = r.loadLabel(pm).toString();
             }
             showApp();
@@ -638,7 +660,11 @@ public class Main extends Activity {
 
     boolean writeMeta(String n) {
         java.util.Properties p = new java.util.Properties();
-        if (appPkg == null) { p.setProperty("fresh", "1"); return Floater.writeMeta(this, n, p); }
+        if (appPkg == null) {
+            p.setProperty("fresh", "1");
+            if (appStay) p.setProperty("stay", "1");
+            return Floater.writeMeta(this, n, p);
+        }
         p.setProperty("pkg", appPkg); p.setProperty("act", appAct); p.setProperty("label", appLabel);
         p.setProperty("fresh", fresh.isChecked() ? "1" : "0");
         return Floater.writeMeta(this, n, p);
@@ -663,8 +689,12 @@ public class Main extends Activity {
                     request.putExtra("pkg", appPkg).putExtra("act", appAct).putExtra("label", appLabel)
                             .putExtra("fresh", fresh.isChecked());
                 }
+                boolean stay = mode.equals("group") ? appPkg == null && appStay
+                        : "1".equals(Floater.readMeta(this, n).getProperty("stay"));
                 startService(request);
-                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                // Current screen: just step out of the way, back to what was there before.
+                if (stay) moveTaskToBack(true);
+                else startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             });
         }).start();
     }
@@ -740,7 +770,7 @@ public class Main extends Activity {
             heading.setMaxLines(2);
             heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
             text.addView(heading);
-            text.addView(caption(m.getProperty("label", "Home screen")), below(2));
+            text.addView(caption(m.getProperty("label", "1".equals(m.getProperty("stay")) ? "Current screen" : "Home screen")), below(2));
             title.addView(text, weight(0));
             card.addView(title);
             String speed = m.getProperty("speed", "1");

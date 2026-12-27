@@ -46,6 +46,30 @@ public final class LocalLink extends ConnectionService {
         begin(c, token, miles(token) ? "Miles" : token != null && token.startsWith("macro-") ? "macro" : "45");
     }
 
+    /** Tap Macros' scroll mode: place our own call to the watch, with nothing dialled. Not while any call is on. */
+    public static void call(Context c, String token) throws IOException {
+        AudioManager a = c.getSystemService(AudioManager.class);
+        if (current != null || pending != null || a.getMode() != AudioManager.MODE_NORMAL || !placed(token)
+                || !token.matches("[a-zA-Z0-9-]+")) throw new IOException("Phone is busy");
+        TelecomManager tm = c.getSystemService(TelecomManager.class);
+        PhoneAccountHandle h = new PhoneAccountHandle(new ComponentName(c, LocalLink.class), "CMF-Recording");
+        tm.registerPhoneAccount(PhoneAccount.builder(h, "Recording")
+                .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED).addSupportedUriScheme("watchrec").build());
+        Bundle b = new Bundle();
+        b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, h);
+        pending = token;
+        main.postDelayed(() -> { if (token.equals(pending)) pending = null; }, 6000);
+        try { tm.placeCall(Uri.parse("watchrec:Recording"), b); }
+        catch (RuntimeException e) { pending = null; throw new IOException(e); }
+    }
+
+    private static boolean placed(String token) { return token != null && token.startsWith("macro-rec-"); }
+
+    @Override public Connection onCreateOutgoingConnection(PhoneAccountHandle h, ConnectionRequest request) {
+        if (!placed(pending)) return Connection.createFailedConnection(new DisconnectCause(DisconnectCause.ERROR));
+        return connect(request, true);
+    }
+
     static void begin(Context c, String token, String code) throws IOException {
         AudioManager a = c.getSystemService(AudioManager.class);
         if (current != null || pending != null || a.getMode() != AudioManager.MODE_IN_CALL
@@ -63,6 +87,10 @@ public final class LocalLink extends ConnectionService {
     }
 
     @Override public Connection onCreateIncomingConnection(PhoneAccountHandle h, ConnectionRequest request) {
+        return connect(request, false);
+    }
+
+    private Connection connect(ConnectionRequest request, boolean outgoing) {
         String token = pending;
         pending = null;
         if (token == null || current != null) return Connection.createFailedConnection(new DisconnectCause(DisconnectCause.ERROR));
@@ -73,11 +101,27 @@ public final class LocalLink extends ConnectionService {
                 current = null;
                 // Only Telecom's disconnect request can commit a transcript.
                 // Local cleanup, route loss and watchdog expiry must cancel it.
-                if (!hangup || !miles(token)
+                if (!hangup || !(miles(token) || placed(token))
                         || !flag.renameTo(new File(flag + ".hangup"))) flag.delete();
                 setDisconnected(new DisconnectCause(DisconnectCause.LOCAL));
                 destroy();
             }
+
+            // With earbuds connected too, Android may pick those. Ask for the watch by name.
+            private CallEndpoint wanted, now;
+            private void pick() {
+                if (!placed(token) || wanted == null || current != this || wanted.equals(now)) return;
+                requestCallEndpointChange(wanted, getMainExecutor(), new OutcomeReceiver<>() {
+                    @Override public void onResult(Void v) {}
+                    @Override public void onError(CallEndpointException e) { android.util.Log.w("LocalLink", "watch route: " + e); }
+                });
+            }
+            @Override public void onAvailableCallEndpointsChanged(java.util.List<CallEndpoint> all) {
+                for (CallEndpoint e : all) if (e.getEndpointType() == CallEndpoint.TYPE_BLUETOOTH
+                        && String.valueOf(e.getEndpointName()).startsWith("CMF Watch Pro 2")) wanted = e;
+                pick();
+            }
+            @Override public void onCallEndpointChanged(CallEndpoint e) { now = e; if (getState() == STATE_ACTIVE) pick(); }
         };
         link.owner = token;
         current = link;
@@ -87,11 +131,11 @@ public final class LocalLink extends ConnectionService {
         link.setAddress(request.getAddress(), TelecomManager.PRESENTATION_ALLOWED);
         link.setCallerDisplayName(displayName(this,token), TelecomManager.PRESENTATION_ALLOWED);
         link.setInitializing();
-        link.setRinging();
+        if (outgoing) link.setDialing(); else link.setRinging();
         main.postDelayed(() -> {
             if (current != link) return;
             link.setActive();
-            link.setAudioRoute(CallAudioState.ROUTE_BLUETOOTH);
+            if (!outgoing) link.setAudioRoute(CallAudioState.ROUTE_BLUETOOTH);
         }, 300);
         main.post(new Runnable() {
             final long start = SystemClock.elapsedRealtime();

@@ -1,0 +1,835 @@
+package dev.local.macros;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.UiAutomation;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.io.*;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Root helper for watch scroll mode: keeps a list of everything that can be pressed on the screen, moves a
+ * selection through it and clicks it. The list is read in the background when the screen changes, so a turn
+ * of the crown only moves an index. Serves Tap Macros alone over a local socket and exits with it.
+ * Requests: "move N", "click", "quit". Reply: position TAB count TAB kind TAB label (position 0 = message).
+ * With a text box and its keyboard open the reply is "T" TAB name TAB text in base64, and these work:
+ * "set TEXT" (base64), "send", "hide" and "check", answered with "K" while the box is still there.
+ * "voice" holds and locks WhatsApp's microphone, "pause", "resume" and "end" press those buttons of whatever is
+ * recording, and "rec" answers "R", 1 while the app in front records, then the watch mic: 1 muted, 0 open, -1 unknown.
+ * On the home screen the reply to "move" and "click" is "H", since the app offers a list of apps instead;
+ * "home" answers "H" or "N".
+ */
+public final class ScreenCursor {
+    static final String SOCKET = "tapmacros_cursor";
+    static final int MAX = 400, LONGEST = 300;
+
+    static final class Item {
+        AccessibilityNodeInfo node;
+        String label = "", kind = "Button", source = "", state = "";
+        boolean under; // named after the heading above it
+        int key; // Android key for Back and Home
+        final Rect box = new Rect();
+        String text() { return state.isEmpty() ? label : label + " (" + state + ")"; }
+    }
+    private static final class Words {
+        final String text; final Rect box;
+        Words(String text, Rect box) { this.text = text; this.box = box; }
+    }
+
+    private final UiAutomation ui;
+    private final Object scanLock = new Object();
+    private final Object signal = new Object();
+    private volatile long lastEvent, lastCommand;
+    private volatile boolean dirty = true, windowChanged = true, replacing;
+    private long scannedAt; // guarded by this, like everything below
+    private List<Item> items = new ArrayList<>();
+    private Item current;
+    private int index = -1, windowId = -1;
+    // Which part of the list belongs to the page: items before head and the last tail ones stay put.
+    private int head, tail = 2, start;
+    private String view = "";
+    private String home = "none";     // the launcher's package
+    private volatile boolean atHome;  // it is in front
+
+    /** Only one of these can exist, so wait a little for another mode's helper to go. */
+    static UiAutomation connect() throws Exception {
+        HandlerThread callbacks = new HandlerThread("cursor");
+        callbacks.start();
+        for (int i = 0; ; i++) {
+            Object connection = Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
+            UiAutomation ui = UiAutomation.class.getConstructor(Looper.class, Class.forName("android.app.IUiAutomationConnection"))
+                    .newInstance(callbacks.getLooper(), connection);
+            try {
+                UiAutomation.class.getMethod("connect", int.class).invoke(ui, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+                return ui;
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                if (i == 8) throw e;
+                Thread.sleep(300);
+            }
+        }
+    }
+
+    private ScreenCursor() throws Exception {
+        ui = connect();
+        AccessibilityServiceInfo info = ui.getServiceInfo();
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED | AccessibilityEvent.TYPE_VIEW_SCROLLED;
+        info.notificationTimeout = 0;
+        ui.setServiceInfo(info);
+        ui.setOnAccessibilityEventListener(e -> {
+            // Our own notifications are not a screen change.
+            if ("com.android.systemui".contentEquals(e.getPackageName() == null ? "" : e.getPackageName())
+                    && e.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
+            lastEvent = SystemClock.uptimeMillis();
+            if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) windowChanged = true;
+            dirty = true;
+            synchronized (signal) { signal.notifyAll(); }
+        });
+        Thread.sleep(250);
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("mictest")) { micTest(); System.exit(0); }
+        ScreenCursor c = new ScreenCursor();
+        try {
+            if (args.length > 0 && args[0].equals("test")) c.test(args.length > 1);
+            else { if (args.length > 1) c.home = args[1]; c.serve(Integer.parseInt(args[0])); }
+        } finally {
+            try { UiAutomation.class.getMethod("disconnect").invoke(c.ui); } catch (Exception ignored) {}
+            System.exit(0);
+        }
+    }
+
+    /** Root probe: whether the mute check may listen here. Counts only. */
+    private static void micTest() throws Exception {
+        WatchMic m = new WatchMic();
+        m.start(ReplayPower.context(), false);
+        Thread.sleep(1200);
+        System.out.println("mic state " + m.state() + " " + m.problem);
+        m.stop();
+        Thread.sleep(150);
+    }
+
+    /** Timings and where each label came from. Prints labels only when asked to. */
+    private void test(boolean labels) throws Exception {
+        for (int i = 0; i < 3; i++) {
+            long t = SystemClock.elapsedRealtimeNanos();
+            refresh();
+            System.out.println("scan ms " + (SystemClock.elapsedRealtimeNanos() - t) / 1000000 + " items " + items.size());
+        }
+        java.util.Map<String, Integer> by = new java.util.TreeMap<>();
+        for (Item it : items) by.merge(it.source, 1, Integer::sum);
+        System.out.println("labels " + by);
+        for (Item it : items) if (labels || it.source.equals("id") || it.source.equals("near") || it.source.equals("place"))
+            System.out.println(it.source + " | " + it.kind + " | " + it.text() + " | " + it.box.toShortString());
+        long t = SystemClock.elapsedRealtimeNanos();
+        for (int i = 0; i < 20 && items.size() > 12; i++) handle("move " + (i < 10 ? 1 : i == 19 ? 0 : -1)); // stays inside: never scrolls
+        System.out.println("20 moves ms " + (SystemClock.elapsedRealtimeNanos() - t) / 1000000);
+    }
+
+    private void serve(int owner) throws Exception {
+        HelperLink.serve(SOCKET, owner, () -> {
+            Thread reader = new Thread(this::keepFresh, "screen");
+            reader.setDaemon(true);
+            reader.start();
+        }, line -> {
+            lastCommand = SystemClock.uptimeMillis();
+            try { return handle(line); }
+            catch (Exception e) { e.printStackTrace(); return "0\t0\t\tCould not read the screen"; }
+            finally { lastCommand = SystemClock.uptimeMillis(); }
+        });
+    }
+
+    // ---- keeping the list fresh
+
+    private void keepFresh() {
+        while (true) {
+            try {
+                synchronized (signal) { while (!dirty) signal.wait(); }
+                // A new screen is read at once. Small changes only matter while the crown is in use.
+                if (!windowChanged && SystemClock.uptimeMillis() - lastCommand > 5000) { Thread.sleep(300); continue; }
+                settle(80, 600);
+                if (dirty) refresh();
+                Thread.sleep(250);
+            } catch (InterruptedException e) { return; }
+            catch (Exception e) { e.printStackTrace(); SystemClock.sleep(500); }
+        }
+    }
+
+    /** Waits until the screen has been still for quiet ms, at most max ms. */
+    private void settle(long quiet, long max) throws InterruptedException {
+        long until = SystemClock.uptimeMillis() + max;
+        for (long now; (now = SystemClock.uptimeMillis()) < until && now - lastEvent < quiet; ) Thread.sleep(15);
+    }
+
+    private void refresh() {
+        synchronized (scanLock) {
+            dirty = false;
+            boolean moved = windowChanged;
+            replacing = moved;
+            windowChanged = false;
+            List<Item> fresh = new ArrayList<>();
+            Shape shape = new Shape();
+            int id = scan(fresh, shape);
+            synchronized (this) {
+                int overlap = 0;
+                if (moved || id != windowId) {
+                    Set<String> old = new HashSet<>();
+                    for (Item it : items) if (it.key == 0) old.add(it.label);
+                    for (Item it : fresh) if (it.key == 0 && old.contains(it.label)) overlap++;
+                    if (id != windowId || overlap * 3 < fresh.size() - 2) { current = null; index = -1; }
+                }
+                if (!view.equals(shape.view)) { current = null; index = -1; }
+                view = shape.view; head = shape.head; tail = shape.tail; start = shape.start;
+                items = fresh;
+                windowId = id;
+                scannedAt = SystemClock.uptimeMillis();
+                if (current != null) {
+                    int at = find(fresh, current);
+                    if (at >= 0) { index = at; current = fresh.get(at); }
+                    else index = Math.min(index, fresh.size() - 1);
+                }
+            }
+            replacing = false;
+        }
+    }
+
+    private static int find(List<Item> list, Item want) {
+        int best = -1;
+        long nearest = Long.MAX_VALUE;
+        for (int i = 0; i < list.size(); i++) {
+            Item it = list.get(i);
+            if (it.key != want.key || !it.label.equals(want.label)) continue;
+            long d = Math.abs(it.box.centerX() - want.box.centerX()) + Math.abs(it.box.centerY() - want.box.centerY());
+            if (d < nearest) { nearest = d; best = i; }
+        }
+        return best;
+    }
+
+    // ---- commands
+
+    private String handle(String command) throws Exception {
+        long age;
+        synchronized (this) { age = SystemClock.uptimeMillis() - scannedAt; }
+        // Turning uses the remembered list unless the screen was replaced or the list has gone stale.
+        if (windowChanged) settle(80, 500);
+        if (replacing) synchronized (scanLock) { age = 0; } // the new screen is being read right now
+        if (windowChanged) refresh();
+        else if (dirty && age > 1500) refresh();
+        if (command.equals("check")) return box() != null ? "K" : "0\t0\tKeyboard\tclosed";
+        if (command.startsWith("set ")) return put(new String(Base64.getDecoder().decode(command.substring(4)), "UTF-8"));
+        if (command.equals("send")) return send();
+        if (command.equals("back")) {
+            long before = SystemClock.uptimeMillis();
+            Root.sh("input keyevent 4");
+            while (lastEvent < before && SystemClock.uptimeMillis() - before < 400) Thread.sleep(10);
+            settle(100, 700);
+            refresh();
+            AccessibilityNodeInfo open = box();
+            return open != null ? typing(open) : atHome ? "H" : move(0);
+        }
+        if (command.equals("hide")) {
+            hideKeyboard();
+            refresh();
+            return move(0);
+        }
+        if (command.equals("home")) return atHome ? "H" : "N";
+        if (command.equals("voice")) return voice();
+        if (command.equals("rec") || command.equals("still")) return rec();
+        if (command.equals("mic")) { if (mic != null) mic.stop(); mic = new WatchMic(); mic.start(ReplayPower.context(), true); return "K"; }
+        if (command.equals("pause") || command.equals("resume")) return pause(command.equals("pause"));
+        if (command.equals("end")) return end();
+        AccessibilityNodeInfo box = box();
+        if (box != null) return typing(box);
+        if (atHome) return "H";
+        if (command.equals("click")) return click();
+        return move(Integer.parseInt(command.substring(5)));
+    }
+
+    private String move(int steps) throws Exception {
+        synchronized (this) {
+            int n = items.size(), end = n - tail; // the page's own items are head..end
+            if (n == 0) return "0\t0\t\tNothing here";
+            if (index < 0) return select(Math.floorMod(steps < 0 && start == 0 ? n - 1 : start + Math.max(0, steps - 1), n));
+            int target = index + steps;
+            boolean page = index >= head && index < end;
+            if (steps == 0 || !page || (target >= head && target < end)) return select(Math.floorMod(target, n));
+            // A fast spin first stops on the last item, then the next turn scrolls the page.
+            int stop = steps > 0 ? end - 1 : head;
+            if (index != stop) return select(stop);
+        }
+        return page(steps > 0);
+    }
+
+    private synchronized String select(int i) {
+        index = Math.max(0, Math.min(i, items.size() - 1));
+        current = items.get(index);
+        return (index + 1) + "\t" + items.size() + "\t" + current.kind + "\t" + current.text();
+    }
+
+    /** Scrolls the page and selects the first item that was not on it before. */
+    private String page(boolean forward) throws Exception {
+        Set<String> old = new HashSet<>();
+        synchronized (this) { for (Item it : items) old.add(it.label); }
+        if (!scroll(forward)) return past(forward);
+        Thread.sleep(60);
+        settle(90, 700);
+        refresh();
+        synchronized (this) {
+            int end = items.size() - tail;
+            for (int i = forward ? head : end - 1; i >= head && i < end; i += forward ? 1 : -1)
+                if (!old.contains(items.get(i).label)) return select(i);
+        }
+        return past(forward);
+    }
+
+    /** The page has no more: go on to what follows it, or to what stands before it. */
+    private synchronized String past(boolean forward) {
+        return select(Math.floorMod(forward ? items.size() - tail : head - 1, items.size()));
+    }
+
+    private String click() throws Exception {
+        Item it;
+        synchronized (this) { it = current; }
+        if (it == null) return "0\t0\t\tTurn the crown to pick something first";
+        if (it.kind.equals("Message")) return "0\t0\t\t" + it.label;
+        if (it.kind.equals("Record")) return "V";
+        pressed = it;
+        if (it.key != 0) Root.sh("input keyevent " + it.key);
+        else {
+            // Never press something else because the page moved: look the same item up again.
+            if (!it.node.refresh() || !it.node.isVisibleToUser() || !boxOf(it.node).equals(it.box)) {
+                refresh();
+                synchronized (this) {
+                    int at = find(items, it);
+                    if (at < 0) return "0\t0\t\tNot on the screen any more: " + it.label;
+                    it = items.get(at);
+                }
+            }
+            if (!it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                Root.sh("input tap " + it.box.centerX() + " " + it.box.centerY());
+        }
+        long before = SystemClock.uptimeMillis();
+        while (lastEvent < before && SystemClock.uptimeMillis() - before < 250) Thread.sleep(10);
+        settle(80, 400);
+        refresh();
+        if (it.kind.equals("Chat")) { // straight to its newest message
+            for (int i = 0; i < 15 && !isChat(); i++) { Thread.sleep(100); refresh(); }
+            if (isChat()) return move(0);
+        }
+        if (it.kind.equals("Text box") || it.kind.equals("Search")) { // its keyboard takes a moment to come up
+            for (int i = 0; i < 18; i++) {
+                if (i == 8) focusBox();
+                AccessibilityNodeInfo box = box();
+                if (box != null) return typing(box);
+                Thread.sleep(100);
+            }
+        }
+        synchronized (this) {
+            int at = it.key != 0 ? -1 : find(items, it);
+            if (at >= 0 && !items.get(at).state.isEmpty()) return "0\t0\tNow " + items.get(at).state + "\t" + it.label;
+        }
+        return "0\t0\tPressed\t" + it.label;
+    }
+
+    // ---- recording
+
+    private WatchMic mic;
+    private Item pressed; // the latest button pressed, which may be the one that started a recording
+    private java.lang.reflect.Method recorderUid;
+
+    private AccessibilityNodeInfo front() { ui.clearCache(); return ui.getRootInActiveWindow(); }
+
+    /** Whether the app in front is recording. Only root sees who records. */
+    private boolean recording() throws Exception {
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        android.content.Context c = ReplayPower.context();
+        if (root == null || root.getPackageName() == null) return false;
+        int uid = c.getPackageManager().getPackageUid(root.getPackageName().toString(), 0);
+        if (recorderUid == null) recorderUid = android.media.AudioRecordingConfiguration.class.getMethod("getClientUid");
+        for (android.media.AudioRecordingConfiguration r : c.getSystemService(android.media.AudioManager.class).getActiveRecordingConfigurations())
+            if ((int) recorderUid.invoke(r) == uid) return true;
+        return false;
+    }
+
+    private String rec() throws Exception { return "R\t" + (recording() ? 1 : 0) + "\t" + (mic == null ? -1 : mic.state()); }
+
+    private void touch(int action, long down, float x, float y) {
+        android.view.MotionEvent e = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        ui.injectInputEvent(e, true);
+        e.recycle();
+    }
+
+    /** WhatsApp only records while its microphone is held, so hold it and slide up onto the lock. */
+    private String voice() throws Exception {
+        AccessibilityNodeInfo root = front(), n = root == null ? null : WhatsApp.voice(root);
+        if (n == null) return "0\t0\tNot recording\tNo microphone button here";
+        Rect r = boxOf(n), page = boxOf(root);
+        float x = r.exactCenterX(), y = r.exactCenterY(), far = page.height() * 0.4f;
+        long down = SystemClock.uptimeMillis();
+        touch(android.view.MotionEvent.ACTION_DOWN, down, x, y);
+        try {
+            Thread.sleep(700);
+            for (int i = 1; i <= 20; i++) { touch(android.view.MotionEvent.ACTION_MOVE, down, x, y - far * i / 20); Thread.sleep(20); }
+            Thread.sleep(200);
+        } finally { touch(android.view.MotionEvent.ACTION_UP, down, x, y - far); }
+        for (int i = 0; i < 15 && !recording(); i++) Thread.sleep(100);
+        return rec();
+    }
+
+    private List<Item> buttons() {
+        List<Item> all = new ArrayList<>();
+        AccessibilityNodeInfo root = front();
+        if (root != null) read(root, all);
+        all.removeIf(it -> it.kind.equals("Text box"));
+        return all;
+    }
+
+    /** First match of the first pattern that matches anything. */
+    static int pick(List<String> labels, String... patterns) {
+        for (String p : patterns) for (int i = 0; i < labels.size(); i++)
+            if (labels.get(i).toLowerCase(Locale.ROOT).matches(p)) return i;
+        return -1;
+    }
+    private static Item pick2(List<Item> all, String... patterns) {
+        List<String> labels = new ArrayList<>();
+        for (Item it : all) labels.add(it.label);
+        int i = pick(labels, patterns);
+        return i < 0 ? null : all.get(i);
+    }
+    static final String[] PAUSE = {"pause( recording| voice message)?", "pause.*"},
+            RESUME = {"(resume|continue)( recording| voice message)?", "(resume|continue).*", "record( voice message)?"},
+            END = {"(stop|finish|end)( recording| memo)?", "(done|save)", "stop.*"};
+
+    private void press(Item it) throws Exception {
+        if (!it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) Root.sh("input tap " + it.box.centerX() + " " + it.box.centerY());
+    }
+
+    private String pause(boolean pause) throws Exception {
+        Item it = pick2(buttons(), pause ? PAUSE : RESUME);
+        if (it == null) return pause ? "0\t0\tMuted\tThis app has no pause, so it records silence" : "0\t0\tRecording\tClick pauses · hold or End finishes";
+        press(it);
+        return pause ? "0\t0\tPaused\tUnmute or click to go on" : "0\t0\tRecording\tClick pauses · hold or End finishes";
+    }
+
+    /** WhatsApp: send it. Anywhere else: press stop, done or save, or the button that began it. */
+    private String end() throws Exception {
+        if (mic != null) { mic.stop(); mic = null; }
+        AccessibilityNodeInfo root = front();
+        boolean chat = root != null && WhatsApp.is(String.valueOf(root.getPackageName()));
+        List<Item> all = buttons();
+        Item it = null;
+        if (chat) { for (Item b : all) if (isSend(b)) it = b; }
+        else it = pick2(all, END);
+        if (it == null && !chat && pressed != null && pressed.node != null && pressed.node.refresh()) it = pressed;
+        if (it == null) return "0\t0\tStill recording\tNo stop button found. Finish it on the phone";
+        press(it);
+        for (int i = 0; i < 15 && recording(); i++) Thread.sleep(100);
+        refresh();
+        if (recording()) return "0\t0\tStill recording\tFinish it on the phone";
+        return chat ? "0\t0\tSent\tVoice message" : "0\t0\tRecording\tstopped";
+    }
+
+    // ---- typing
+
+    private void hideKeyboard() throws Exception {
+        if (!keyboardOpen()) return;
+        Root.sh("input keyevent 4"); // with a keyboard open, Back only closes that
+        for (int i = 0; i < 10 && keyboardOpen(); i++) Thread.sleep(60);
+        settle(80, 600);
+    }
+
+    private synchronized boolean isChat() { return view.equals("chat"); }
+
+    /** Some boxes only take the focus when really tapped. */
+    private void focusBox() throws Exception {
+        refresh();
+        Item box = null;
+        synchronized (this) { for (Item it : items) if (it.node != null && it.node.isEditable()) box = it; }
+        if (box != null) Root.sh("input tap " + box.box.centerX() + " " + box.box.centerY());
+    }
+
+    private boolean keyboardOpen() {
+        for (AccessibilityWindowInfo w : ui.getWindows()) if (w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
+        return false;
+    }
+
+    /** The text box being edited, if its keyboard is open. Password boxes are left to the phone. */
+    private AccessibilityNodeInfo box() {
+        if (!keyboardOpen()) return null;
+        AccessibilityNodeInfo n = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (n == null || !n.refresh() || !n.isEditable() || n.isPassword()) return null;
+        return n;
+    }
+
+    private String typing(AccessibilityNodeInfo box) throws Exception {
+        Item it = new Item();
+        name(box, it);
+        String hint = clean(box.getHintText());
+        if (hint.isEmpty()) hint = box.isShowingHintText() ? clean(box.getText()) : clean(box.getContentDescription());
+        if (hint.isEmpty()) hint = fromId(box.getViewIdResourceName());
+        CharSequence text = box.isShowingHintText() ? "" : box.getText();
+        // Some chat apps report their hint as ordinary text.
+        if (text != null && clean(text).equals(hint)) text = "";
+        String app = String.valueOf(box.getPackageName());
+        if (WhatsApp.is(app)) {
+            if (text != null && WhatsApp.isHint(clean(text))) text = "";
+            hint = WhatsApp.boxName(box);
+        }
+        if (hint.length() > 40) hint = hint.substring(0, 40);
+        return "T\t" + (hint.isEmpty() ? "Text box" : hint) + "\t"
+                + Base64.getEncoder().encodeToString((text == null ? "" : text.toString()).getBytes("UTF-8"));
+    }
+
+    private String put(String text) {
+        AccessibilityNodeInfo n = box();
+        if (n == null) return "0\t0\tKeyboard\tclosed";
+        Bundle b = new Bundle();
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return "0\t0\tNot typed\tThis box does not accept typing from the watch";
+        b = new Bundle();
+        b.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, text.length());
+        b.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, text.length());
+        n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, b);
+        SystemClock.sleep(60);
+        try { settle(60, 250); } catch (InterruptedException ignored) {}
+        StringBuilder out = new StringBuilder("K");
+        for (String s : suggestions()) out.append('\t').append(s);
+        return out.toString();
+    }
+
+    /** Words in the keyboard's suggestion bar: the pressable texts above its first row of keys, middle one first. */
+    private List<String> suggestions() {
+        List<String> words = new ArrayList<>();
+        List<Item> found = new ArrayList<>();
+        for (AccessibilityWindowInfo w : ui.getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+            AccessibilityNodeInfo root = w.getRoot(PREFETCH);
+            if (root != null) walk(root, found, new ArrayList<>(), 0);
+        }
+        int keys = Integer.MAX_VALUE, middle = 0;
+        for (Item it : found) if (it.label.equalsIgnoreCase("q")) { keys = it.box.top; middle = it.box.width() * 5; }
+        final int centre = middle;
+        List<Item> bar = new ArrayList<>();
+        for (Item it : found) if (it.box.bottom <= keys + 5 && it.label.matches("[A-Za-z']{1,20}")) bar.add(it);
+        bar.sort((x, y) -> Math.abs(x.box.centerX() - centre) - Math.abs(y.box.centerX() - centre));
+        for (Item it : bar) if (words.size() < 3) words.add(it.label);
+        return words;
+    }
+
+    /** Presses the app's own Send button, or the keyboard's enter key when there is none. */
+    private String send() throws Exception {
+        AccessibilityNodeInfo n = box();
+        if (n == null) return "0\t0\tKeyboard\tclosed";
+        settle(80, 500);
+        if (WhatsApp.is(String.valueOf(n.getPackageName())) && !WhatsApp.isEntry(n)) { // a search: on to what it found
+            hideKeyboard();
+            synchronized (this) { current = null; index = -1; }
+            refresh();
+            return "E";
+        }
+        // Read everything: a tidied list may leave the Send button out.
+        List<Item> all = new ArrayList<>();
+        ui.clearCache();
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (root != null) read(root, all);
+        Rect at = boxOf(n);
+        Item best = null;
+        long nearest = Long.MAX_VALUE;
+        for (Item it : all) {
+            if (it.kind.equals("Text box") || !isSend(it)) continue;
+            long d = Math.abs(it.box.centerY() - at.centerY()) + Math.abs(it.box.centerX() - at.centerX()) / 4;
+            if (d < nearest) { nearest = d; best = it; }
+        }
+        if (best != null && best.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "0\t0\tSent\tHold again to exit";
+        if (n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER)
+                && n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()))
+            return "0\t0\tEntered\tHold again to exit";
+        return "0\t0\tNo send button\tYour text is in the box. Hold again to exit";
+    }
+
+    static boolean isSend(String label, String id) {
+        return label.toLowerCase(Locale.ROOT).matches("send( message| reply| comment)?|reply|post")
+                || (id != null && id.substring(id.indexOf('/') + 1).toLowerCase(Locale.ROOT).matches("(.*_)?send(_?(btn|button|icon|message))?"));
+    }
+    private static boolean isSend(Item it) { return isSend(it.label, it.node.getViewIdResourceName()); }
+
+    static Rect boxOf(AccessibilityNodeInfo n) { Rect r = new Rect(); n.getBoundsInScreen(r); return r; }
+
+    // ---- reading the screen
+
+    static final int PREFETCH = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID;
+
+    static final class Shape { int head, tail = 2, start; String view = ""; }
+
+    /** Fills the list with the active window, any open keyboard, then Back and Home. Returns the window id. */
+    private int scan(List<Item> out, Shape shape) {
+        ui.clearCache();
+        int id = -1;
+        AccessibilityNodeInfo root = null;
+        for (int i = 0; root == null && i < 5; i++) {
+            if (i > 0) SystemClock.sleep(100);
+            root = ui.getRootInActiveWindow();
+            if (root == null) for (AccessibilityWindowInfo w : ui.getWindows()) {
+                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) root = w.getRoot(PREFETCH);
+                if (root != null) break;
+            }
+        }
+        atHome = root != null && home.contentEquals(root.getPackageName() == null ? "" : root.getPackageName());
+        if (root != null) {
+            id = root.getWindowId();
+            if (WhatsApp.is(String.valueOf(root.getPackageName())) && WhatsApp.read(root, out, shape)) return id;
+            read(root, out);
+        }
+        for (AccessibilityWindowInfo w : ui.getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD || w.getId() == id) continue;
+            AccessibilityNodeInfo keys = w.getRoot(PREFETCH);
+            int from = out.size();
+            if (keys != null) read(keys, out);
+            for (int i = from; i < out.size(); i++) out.get(i).kind = "Keyboard";
+        }
+        for (int key : new int[]{4, 3}) {
+            Item it = new Item();
+            it.key = key; it.label = key == 4 ? "Back" : "Home"; it.kind = "Phone button"; it.source = "own";
+            out.add(it);
+        }
+        return id;
+    }
+
+    private void read(AccessibilityNodeInfo root, List<Item> out) {
+        List<Item> found = new ArrayList<>();
+        List<Words> words = new ArrayList<>();
+        walk(root, found, words, 0);
+        Rect screen = boxOf(root);
+        for (Item it : found) if (it.label.isEmpty()) guess(it, words, screen);
+        number(found, words);
+        for (Item it : found) {
+            // A wrapper and its content can both be pressable: keep one of an identical pair.
+            Item last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last != null && last.box.equals(it.box) && last.label.equals(it.label)) {
+                if (last.state.isEmpty()) out.set(out.size() - 1, it);
+                continue;
+            }
+            out.add(it);
+        }
+    }
+
+    private static boolean actionable(AccessibilityNodeInfo n) {
+        return n.isClickable() || n.isCheckable() || n.isEditable()
+                || n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+    }
+
+    /** Returns whether anything pressable was found at or under n. */
+    private boolean walk(AccessibilityNodeInfo n, List<Item> found, List<Words> words, int depth) {
+        if (depth > 70 || found.size() >= MAX || !n.isVisibleToUser()) return false;
+        boolean press = n.isEnabled() && actionable(n);
+        Item it = null;
+        int at = found.size();
+        if (press) {
+            it = new Item();
+            it.node = n;
+            n.getBoundsInScreen(it.box);
+            name(n, it);
+            if (it.box.isEmpty()) it = null; else found.add(it);
+        }
+        if (!press) {
+            String own = own(n);
+            if (!own.isEmpty()) words.add(new Words(own, boxOf(n)));
+        }
+        boolean inside = false;
+        for (int i = 0, count = n.getChildCount(); i < count; i++) {
+            AccessibilityNodeInfo child = n.getChild(i, PREFETCH);
+            if (child != null) inside |= walk(child, found, words, depth + 1);
+        }
+        // An unnamed box around other buttons is layout, not something to pick.
+        if (it != null && inside && it.label.isEmpty()) { found.remove(at); it = null; }
+        return it != null || inside;
+    }
+
+    static String clean(CharSequence s) {
+        if (s == null) return "";
+        String t = s.toString().replaceAll("[\\s\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufffc]+", " ").trim();
+        // Private-use characters are icon fonts and show as empty boxes.
+        return t.replaceAll("\\p{Co}", "").trim();
+    }
+
+    static String own(AccessibilityNodeInfo n) {
+        String s = clean(n.getContentDescription());
+        return s.isEmpty() && !n.isPassword() ? clean(n.getText()) : s;
+    }
+
+    private void name(AccessibilityNodeInfo n, Item it) {
+        String type = String.valueOf(n.getClassName());
+        type = type.substring(type.lastIndexOf('.') + 1);
+        boolean edit = n.isEditable();
+        it.kind = edit ? "Text box" : type.contains("Switch") || type.contains("Toggle") ? "Switch" : type.contains("CheckBox") ? "Checkbox"
+                : type.contains("Radio") ? "Option" : type.contains("SeekBar") ? "Slider" : type.contains("Spinner") ? "Menu"
+                : type.contains("Tab") ? "Tab" : type.contains("Image") ? "Icon" : "Button";
+        it.source = "own";
+        if (edit) { // the field's name first, then what is typed in it
+            String hint = clean(n.getHintText()), typed = n.isPassword() || n.isShowingHintText() ? "" : clean(n.getText());
+            if (hint.isEmpty()) hint = clean(n.getContentDescription());
+            if (hint.isEmpty() && n.isShowingHintText()) hint = clean(n.getText());
+            if (hint.isEmpty() && n.isPassword()) hint = "Password";
+            it.label = hint.isEmpty() ? typed : typed.isEmpty() || typed.equals(hint) ? hint : hint + ": " + typed;
+        } else it.label = own(n);
+        if (it.label.isEmpty()) {
+            StringBuilder b = new StringBuilder();
+            below(n, b, 0);
+            it.label = b.toString();
+            it.source = "inside";
+        }
+        if (it.label.isEmpty() && n.getLabeledBy() != null) { it.label = own(n.getLabeledBy()); it.source = "labelled"; }
+        if (it.label.isEmpty()) { it.label = clean(n.getTooltipText()); it.source = "tooltip"; }
+        if (it.label.isEmpty()) { it.label = clean(n.getHintText()); it.source = "hint"; }
+        if (it.label.length() > LONGEST) it.label = it.label.substring(0, LONGEST) + "…";
+        String said = clean(n.getStateDescription()); // what the app itself says, such as "50%" or "Correct"
+        if (!said.isEmpty() && !said.equalsIgnoreCase(it.label)) it.state = said.length() > 40 ? said.substring(0, 40) : said;
+        else if (n.isCheckable()) it.state = n.isChecked() ? "on" : "off";
+        else if (n.isSelected()) it.state = "selected";
+    }
+
+    /** What the parts of a button say, leaving out other buttons inside it. */
+    private void below(AccessibilityNodeInfo n, StringBuilder out, int depth) {
+        for (int i = 0, count = n.getChildCount(); i < count && depth < 12 && out.length() < LONGEST; i++) {
+            AccessibilityNodeInfo child = n.getChild(i, PREFETCH);
+            if (child == null || !child.isVisibleToUser() || actionable(child)) continue;
+            String s = own(child);
+            if (s.isEmpty()) below(child, out, depth + 1);
+            else if (out.indexOf(s) < 0) out.append(out.length() == 0 ? "" : ", ").append(s);
+        }
+    }
+
+    // ---- buttons the app gave no name
+
+    private static final Set<String> PLAIN = new HashSet<>(java.util.Arrays.asList(("view layout container content button btn image img "
+            + "imageview imagebutton icon ic iv ib ll rl fl cl tv root wrapper frame item row cell card group holder parent main id "
+            + "clickable touch area click action resource name obfuscated linear relative constraint compose").split(" ")));
+
+    /** "btnSendMessage" becomes "send message"; ids that say nothing give "". */
+    static String fromId(String id) {
+        if (id == null) return "";
+        StringBuilder out = new StringBuilder();
+        for (String w : id.substring(id.indexOf('/') + 1).replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(java.util.Locale.ROOT).split("[^a-z]+"))
+            if (w.length() > 2 && !PLAIN.contains(w) && w.matches(".*[aeiouy].*")) out.append(out.length() == 0 ? "" : " ").append(w);
+        return out.toString();
+    }
+
+    private static boolean around(Words w, Item it) {
+        return w.box.contains(it.box) && w.box.height() > it.box.height() * 2;
+    }
+
+    /** Buttons that still share a guessed name are counted: "Switch 3 of 7, Physics". */
+    private static void number(List<Item> found, List<Words> words) {
+        java.util.Map<String, List<Item>> same = new java.util.LinkedHashMap<>();
+        for (Item it : found) {
+            if (!it.source.equals("near") && !it.source.equals("id") && !it.source.equals("place")) continue;
+            Words section = null;
+            for (Words w : words) if (around(w, it) && (section == null || section.box.contains(w.box))) section = w;
+            String group = section == null ? "" : section.text;
+            same.computeIfAbsent(it.label + "\n" + (it.under ? "^" : "") + group, k -> new ArrayList<>()).add(it);
+        }
+        for (java.util.Map.Entry<String, List<Item>> e : same.entrySet()) {
+            List<Item> all = e.getValue();
+            String group = e.getKey().substring(e.getKey().indexOf('\n') + 1);
+            if (group.startsWith("^")) group = group.substring(1);
+            for (int i = 0; i < all.size(); i++) {
+                Item it = all.get(i);
+                String count = all.size() == 1 ? "" : " " + (i + 1) + " of " + all.size();
+                if (it.under) { it.label = (count.isEmpty() ? "" : it.kind + count) + " under " + it.label; it.label = it.label.trim(); continue; }
+                if (it.source.equals("place")) it.label = group.isEmpty() ? it.label + count : it.kind + count + ", " + group;
+                else if (!count.isEmpty()) it.label += count + (group.isEmpty() ? "" : ", " + group);
+            }
+        }
+    }
+
+    /** The text of the row a button sits in, title first; else the closest text above or below. */
+    private static String beside(Item it, List<Words> words) {
+        Words best = null;
+        long nearest = Long.MAX_VALUE;
+        for (Words w : words) {
+            if (around(w, it)) continue; // the heading of a whole section, not of this row
+            boolean row = w.box.bottom > it.box.top && w.box.top < it.box.bottom;
+            long dx = Math.max(0, Math.max(w.box.left - it.box.right, it.box.left - w.box.right));
+            long dy = row ? 0 : Math.max(w.box.top - it.box.bottom, it.box.top - w.box.bottom);
+            if (!row && dx + dy > 260) continue;
+            long d = row ? dx : 10000 + dx + dy;
+            if (d < nearest) { nearest = d; best = w; }
+        }
+        if (best == null) return "";
+        if (nearest >= 10000) { it.under = true; return best.text; }
+        List<Words> column = new ArrayList<>();
+        for (Words w : words)
+            if (!around(w, it) && w.box.bottom > it.box.top && w.box.top < it.box.bottom && Math.abs(w.box.left - best.box.left) < 40) column.add(w);
+        column.sort((x, y) -> x.box.top - y.box.top);
+        StringBuilder out = new StringBuilder();
+        for (Words w : column) if (out.length() < 200) out.append(out.length() == 0 ? "" : ", ").append(w.text);
+        return out.toString();
+    }
+
+    private void guess(Item it, List<Words> words, Rect screen) {
+        String id = fromId(it.node.getViewIdResourceName());
+        if (!id.isEmpty()) {
+            it.label = Character.toUpperCase(id.charAt(0)) + id.substring(1);
+            it.source = "id";
+            return;
+        }
+        String row = beside(it, words);
+        if (!row.isEmpty()) {
+            it.label = it.kind.equals("Icon") || it.kind.equals("Button") ? it.kind + " by " + row : row;
+            it.source = "near";
+            return;
+        }
+        int x = (it.box.centerX() - screen.left) * 3 / Math.max(1, screen.width()), y = (it.box.centerY() - screen.top) * 3 / Math.max(1, screen.height());
+        it.label = it.kind + ", " + new String[]{"top", "middle", "bottom"}[Math.max(0, Math.min(2, y))] + " "
+                + new String[]{"left", "centre", "right"}[Math.max(0, Math.min(2, x))];
+        it.source = "place";
+    }
+
+    /** Scrolls the largest scrollable area that runs up and down. */
+    private boolean scroll(boolean forward) {
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (root == null) return false;
+        AccessibilityNodeInfo[] best = {null};
+        largest(root, best, new long[]{0}, forward, 0);
+        return best[0] != null && best[0].performAction(forward
+                ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+    }
+
+    private void largest(AccessibilityNodeInfo n, AccessibilityNodeInfo[] best, long[] area, boolean forward, int depth) {
+        if (depth > 70 || !n.isVisibleToUser()) return;
+        if (n.isScrollable()) {
+            List<AccessibilityNodeInfo.AccessibilityAction> can = n.getActionList();
+            boolean way = can.contains(forward ? AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD
+                    : AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            // Pages that slide sideways would change tab instead of scrolling.
+            String type = String.valueOf(n.getClassName());
+            boolean sideways = type.contains("ViewPager") || type.contains("Horizontal")
+                    || ((can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)
+                        || can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT))
+                        && !can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
+                        && !can.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN));
+            Rect r = boxOf(n);
+            long size = (long) r.width() * r.height();
+            if (way && !sideways && size > area[0]) { area[0] = size; best[0] = n; }
+        }
+        for (int i = 0, count = n.getChildCount(); i < count; i++) {
+            AccessibilityNodeInfo child = n.getChild(i, PREFETCH);
+            if (child != null) largest(child, best, area, forward, depth + 1);
+        }
+    }
+}

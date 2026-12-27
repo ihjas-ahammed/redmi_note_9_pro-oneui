@@ -119,6 +119,8 @@ the phone connected through Nothing X, connected only to FMC, and disconnected. 
 on 0x0b (minute) ticked, so the widgets were live.
 
 - No id follows the connection, so the Pro 2 firmware gives faces no connection status.
+- **Update, 27 Dec 2026 (firmware disassembly):** `0x37` is the temperature in °F, `0x30` is the weather type rather than
+  battery, `0x5f`/`0x60`/`0x61` are temperature now/high/low, `0x6b` and `0x6e` are goals. See `CLAUDE.md`.
 - `0x37` is the only id that reacts to the phone: 1 while disconnected, 69 once connected. It is
   data the phone pushes (next to `0x36` temperature; °F, humidity or phone battery are the
   guesses), not a state, and 1 does not reliably mean "disconnected".

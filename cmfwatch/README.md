@@ -48,6 +48,11 @@ was pushed and is awaiting a result.
 | `4` | Mobile data toggle |
 | `5` | Wi-Fi toggle |
 | `6` | Watch-mic mode on/off (the setting `watch_mic_mode`, read by Muse Watch) |
+| `8` | Presenter: the crown changes slides |
+| `9` | Crown shortcuts on/off (Tap Macros) |
+| `66` | Crown mode: move through the phone's screen and press things, type, record |
+| `33` | Crown mode: answer notifications, also with the phone locked |
+| `44` | Crown mode: read a book from Play Books on the watch |
 | `00` + keypad digits | Same, and the typed word becomes the first reply of that set. Keypad: 1=abcd 2=efg 3=hij 4=klm 5=nop 6=qrs 7=tuv 8=wxy 9=z; press a key n times for its nth letter, `0` ends a letter, `00` is a space. `00324404455` = "hello" |
 | `000` + code | A saved phrase (Tap Macros -> Saved phrases) becomes the first reply of the next set |
 | `00` | Next set of the watch's quick replies (10 sets of 10; wraps round). Reserved, cannot be a macro code |
@@ -57,7 +62,8 @@ was pushed and is awaiting a result.
 | any other 1-8 digits | A Tap Macros macro whose **dial code** (macro Settings) matches; the call is held until it finishes, then ended |
 
 Privileged toggles run as root through the phone's own adbd (loopback `127.0.0.1:5555`, `app_process`), because
-`TetheringManager` rejects non-privileged apps (error 14). Build: `bash build.sh`, install `Hotspot123.apk`.
+`TetheringManager` rejects non-privileged apps (error 14). Build 2.x from smali with
+`hotspot-bridge/app/build.sh`; `hotspot-bridge/build.sh` still builds the older Java version.
 
 **Spotify on the watch.** Dial `1` from the watch with a track loaded in Spotify. Android holds
 the redirection request while the watch's hands-free audio link is open. Canceling the request
@@ -148,7 +154,7 @@ Verified: pair as root, then a cold reboot re-paired by itself. Undo: rename `au
 
 ## Phone: Tap Macros (`tap-macros/`)
 
-Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 4.10 opens on
+Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 5.9 opens on
 **Macros**. Tap **+ New** to choose a starting app and record. Use **Stop & save** on the floating
 control to finish. The recorder drops the last contact so the Stop tap is excluded. Each card
 has playback and audio controls. Edit the dial code or delete a recording in **Settings**.
@@ -168,6 +174,21 @@ it at dial time. It never presses Play itself. After the last tap it allows up t
 for the first sound, or waits for 2.5 continuous seconds of inactivity after detecting audio.
 Only then do auto-close, call cancellation and deferred screen-off run. Continuous playback
 can hold the link until paused or until the Telecom deadline approaches.
+
+### Crown modes (5.9)
+
+Dial `66`, `33` or `44` on the watch, then use the crown: turn to move, click to open, hold to go back or exit, and
+hold again within 5 seconds to turn it back on. The **Codes** tab in the app lists every code and move. While a mode
+is on, touch and auto-rotate are off and a screen that was off stays black. **The phone's power button ends it at once.**
+
+* `66` reads the screen with a root helper. With no app open it lists your apps, most used first. In WhatsApp it lists
+  only search, chats, messages and the message box. In a text box the crown types.
+* `33` lists notifications that can be answered and writes the reply. It needs no internet and works while locked.
+* `44` lists your latest Play Books titles, then shows the page three lines at a time and turns the real page along.
+* Letters come likeliest first, from a [word list](tap-macros/README.words.md), the words Gboard has learned and the
+  replies you send. These stay in the app's private storage.
+
+Technical notes and the watch's limits are in `CLAUDE.md`.
 
 ### Miles voice clip (4.10, default)
 

@@ -1,0 +1,159 @@
+package dev.local.macros;
+
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.widget.*;
+import java.util.*;
+
+import static dev.local.macros.Main.*;
+
+/** The Codes page: every number you can dial on the watch and what the crown does. Reads your own macros live. */
+final class Guide {
+    static final int AMBER = 0xFFF2C166, MODE = 0xFF8AB4F8;
+    private final Main a;
+    private LinearLayout page;
+
+    Guide(Main activity) { a = activity; }
+
+    void build(LinearLayout into) { page = into; refresh(); }
+
+    void refresh() {
+        page.removeAllViews();
+        LinearLayout key = a.panel();
+        key.addView(a.label("Watch codes", 20, TEXT, true));
+        key.addView(a.caption("Dial a code on the watch. The call never goes through."), a.below(6));
+        LinearLayout legend = a.line();
+        legend.addView(dot("Quick", GREEN), a.weight(0));
+        legend.addView(dot("Crown mode", MODE), a.weight(4));
+        legend.addView(dot("Pauses music", AMBER), a.weight(4));
+        key.addView(legend, a.below(12));
+        page.addView(key);
+
+        Map<String, String> codes = new TreeMap<>(Comparator.comparingInt(String::length).thenComparing(x -> x));
+        String recorder = null, miles = null;
+        boolean clips = false;
+        String[] files = a.dir().list((d, f) -> f.endsWith(".meta"));
+        if (files != null) for (String f : files) {
+            String n = f.substring(0, f.length() - 5);
+            Properties m = Floater.readMeta(a, n);
+            String code = m.getProperty("number", "");
+            if (code.isEmpty() || m.containsKey("keys") || WatchMode.ALL.stream().anyMatch(m::containsKey)) continue;
+            if (m.containsKey("watchplay")) clips = true;
+            else if (m.containsKey(WatchScript.RECORDER)) recorder = code;
+            else if (Miles.enabled(m)) miles = code;
+            else {
+                String app = m.getProperty("label", "");
+                boolean call = "1".equals(m.getProperty("script")) || "1".equals(m.getProperty("watchaudio"));
+                codes.put(code, (call ? "!" : "") + n.replace('_', ' ') + (app.isEmpty() ? "" : "\nIn " + app));
+            }
+        }
+
+        LinearLayout crown = card("Crown modes", null);
+        row(crown, "9", MODE, "Shortcuts on or off", "The crown runs your own actions from the Keys tab.");
+        row(crown, "66", MODE, "Scroll the screen", "Pick and press anything on the phone. In an open text box, the crown types. With no app open you get your apps, most used first. Turning it off goes to the home screen.");
+        row(crown, "33", MODE, "Answer notifications", "Works with the phone locked. No internet needed to type.");
+        row(crown, "44", MODE, "Read a book", "Your latest books from Play Books, three lines at a time.");
+        LinearLayout moves = card("Crown moves", null);
+        move(moves, "Turn", "Next or previous item");
+        move(moves, "Click", "Open it, or press it");
+        move(moves, "2 clicks", "Quickly: the phone's Back button (66)");
+        move(moves, "Hold", "Exit. In the app list, open the app");
+        move(moves, "Dial", "The same code again always exits");
+        move(moves, "Power", "Touch and auto-rotate are off while 66, 33 or 44 is on, and a screen that was off stays black. The phone's power button ends the mode and gives everything back");
+        move(moves, "Hold again", "Within 5 s of holding it off: back on, no dialling");
+        LinearLayout chats = card("WhatsApp in 66", "Only what you need is listed.");
+        move(chats, "Chats", "Search first, then your recent chats");
+        move(chats, "Search", "Type, then hold: the matching chats");
+        move(chats, "In a chat", "Newest message. Turn back for older, on for the message box and voice message");
+        LinearLayout book = card("Books in 44", "Play Books turns its page along with you, so your place is kept.");
+        move(book, "Click", "In the list: read it. On a page: the next card");
+        move(book, "Turn", "On a page: the next or last card, and over the page ends by itself");
+        move(book, "Search", "The last item, one turn back from the first");
+        move(book, "Hold", "On a page: back to the list. In the list: exit");
+        LinearLayout rec = card("Recording in 66", "Start any recording and the watch rings up as its microphone. If the app stops for that call, the phone mic goes on instead.");
+        move(rec, "Mute", "Pause, if the app can");
+        move(rec, "End call", "Finish. In WhatsApp, send it");
+        move(rec, "Click", "Pause or go on");
+        move(rec, "Hold", "Same as End call");
+        LinearLayout type = card("Crown keyboard", "Used by 33, by the search in 44 and by text boxes in 66. Letters come likeliest first, learned from Gboard and from how you begin your replies. After them come numbers, then symbols.");
+        move(type, "Turn", "Change the letter in [ ]");
+        move(type, "Click", "Add it");
+        move(type, "2 clicks", "Quickly: delete the last letter, or go back if there is none");
+        move(type, "3 clicks", "Quickly: cancel, nothing is sent");
+        move(type, "Back 1", "Space");
+        move(type, "Back 2", "Delete");
+        move(type, "Back 3", "Send");
+        move(type, "Back 4", "Leave, keeping the text in 66");
+        move(type, "Hold", "Send. Hold again to exit");
+        EditText practice = a.field("", "Practise here: tap, then dial 66", false);
+        type.addView(practice, a.below(14));
+
+        LinearLayout phone = card("Phone switches", null);
+        row(phone, "3", GREEN, "Hotspot", null);
+        row(phone, "4", GREEN, "Mobile data", null);
+        row(phone, "5", GREEN, "Wi-Fi", null);
+        row(phone, "6", GREEN, "Watch mic mode", null);
+
+        LinearLayout sound = card("Sound and talking", null);
+        row(sound, "1", AMBER, "Music on the watch", null);
+        row(sound, "8", AMBER, "Presenter", "The crown changes slides. Hang up to stop.");
+        if (miles != null) row(sound, miles, AMBER, "Talk to Miles", "Speak, then hang up to send.");
+        if (recorder != null) row(sound, recorder, AMBER, "Recorder", "Mute pauses, hang up saves.");
+        if (clips) row(sound, "450–459", AMBER, "Play recordings", "450 is the newest.");
+
+        LinearLayout quick = card("Quick replies", null);
+        row(quick, "00", AMBER, "Next set of replies", null);
+        row(quick, "00…", AMBER, "Type one word", "Keypad: 1 abcd · 2 efg · 3 hij · 4 klm · 5 nop · 6 qrs · 7 tuv · 8 wxy · 9 z. Press n times for the nth letter, 0 ends a letter.");
+        row(quick, "000…", AMBER, "Saved phrase", "000, then the phrase's code from the Replies tab.");
+
+        LinearLayout mine = card("Your macros", codes.isEmpty() ? "Give a macro a watch code and it shows up here." : null);
+        codes.forEach((code, what) -> {
+            boolean call = what.startsWith("!");
+            String[] t = what.substring(call ? 1 : 0).split("\n", 2);
+            row(mine, code, call ? AMBER : GREEN, t[0], t.length > 1 ? t[1] : null);
+        });
+    }
+
+    private LinearLayout card(String title, String note) {
+        LinearLayout p = a.panel();
+        p.addView(a.label(title, 17, TEXT, true));
+        if (note != null) p.addView(a.caption(note), a.below(6));
+        page.addView(p, a.below(12));
+        return p;
+    }
+
+    private TextView dot(String text, int color) {
+        TextView v = a.label("●  " + text, 12, color, true);
+        v.setMaxLines(1);
+        return v;
+    }
+
+    private void row(LinearLayout into, String code, int color, String title, String note) {
+        TextView chip = a.label(code, code.length() > 4 ? 13 : 17, INK, true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setMaxLines(1);
+        chip.setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6));
+        chip.setBackground(round(color, a.dp(12)));
+        put(into, chip, title, note);
+    }
+
+    private void move(LinearLayout into, String name, String what) {
+        TextView chip = a.label(name, 13, TEXT, true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setMaxLines(1);
+        chip.setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6));
+        chip.setBackground(round(SURFACE, a.dp(12)));
+        put(into, chip, what, null);
+    }
+
+    private void put(LinearLayout into, TextView chip, String title, String note) {
+        LinearLayout line = a.line();
+        line.addView(chip, new LinearLayout.LayoutParams(a.dp(74), -2));
+        LinearLayout words = a.column();
+        words.addView(a.label(title, 15, TEXT, note != null || chip.getCurrentTextColor() == INK));
+        if (note != null) words.addView(a.caption(note), a.below(2));
+        LinearLayout.LayoutParams p = a.weight(14);
+        line.addView(words, p);
+        into.addView(line, a.below(12));
+    }
+}

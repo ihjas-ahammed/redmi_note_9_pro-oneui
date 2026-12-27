@@ -48,9 +48,10 @@ public final class Dark {
         String apk = c.getApplicationInfo().sourceDir;
         new Thread(() -> {
             try {
-                AdbShell.run("CLASSPATH=" + apk + " setsid nohup app_process /system/bin dev.local.hotspot.Dark "
+                AdbShell.run("CLASSPATH=" + apk + " setsid nohup sh -c 'app_process /system/bin dev.local.hotspot.Dark "
                         + s.id + " " + (ui ? "ui" : "noui")
-                        + " >" + DIR + "dark.log 2>&1 </dev/null &", 8000);
+                        // The backlight is held off until Dark is up, about a second, so the dial does not flash the screen.
+                        + " & p=$!; B=/sys/class/backlight/panel0-backlight/bl_power; i=0; while [ -d /proc/$p ] && [ $i -lt 200 ]; do read v <$B; [ $v = 4 ] || echo 4 >$B; i=$((i+1)); sleep 0.01; done; wait $p; case $(dumpsys power | grep -m1 mWakefulness=) in *Awake*) echo 0 >$B;; esac' " + ">" + DIR + "dark.log 2>&1 </dev/null & sleep 0.4", 8000); // without the pause it can die with this shell
             } catch (Exception e) { android.util.Log.w("Hotspot123", "dark start: " + e); }
         }).start();
         android.util.Log.w("Hotspot123", "dark: screen was off, " + (ui ? "ui" : "noui"));

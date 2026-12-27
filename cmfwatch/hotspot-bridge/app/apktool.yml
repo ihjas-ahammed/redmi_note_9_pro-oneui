@@ -1,0 +1,15 @@
+!!brut.androlib.meta.MetaInfo
+apkFileName: hs.apk
+compressionType: false
+doNotCompress:
+- resources.arsc
+isFrameworkApk: false
+packageInfo: null
+sdkInfo:
+  minSdkVersion: '28'
+sharedLibrary: false
+sparseResources: false
+unknownFiles: {}
+usesFramework: null
+version: 2.7.0-dirty
+versionInfo: null

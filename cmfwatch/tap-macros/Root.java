@@ -187,12 +187,44 @@ public final class Root {
 
     /** Opens the app like a user would and waits until it has focus and has finished drawing. */
     static void openApp(String pkg, String act, boolean fresh) throws Exception {
-        sh((fresh ? "am force-stop " + pkg + "; " : "") + "am start -n " + pkg + "/" + act);
+        // Resuming an app that is already in front: run the action right away.
+        if (!fresh && pkg.equals(focusedPackage())) return;
+        sh(launchCommand(pkg, act, fresh));
         for (int i = 0; i < 40; i++) {
             if (sh("dumpsys window | grep -m1 mCurrentFocus").contains(pkg)) break;
             Thread.sleep(300);
         }
         Thread.sleep(1500);
+    }
+
+    /** Restart from scratch, or bring the running app back the way a launcher tap does. */
+    static String launchCommand(String pkg, String act, boolean fresh) {
+        if (fresh) return "am force-stop " + pkg + "; am start -n " + pkg + "/" + act;
+        return "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n "
+                + pkg + "/" + act;
+    }
+
+    /** The words Gboard has learned from you, letters only. They go to Tap Macros on this phone and nowhere else. */
+    static void gboard() throws IOException {
+        java.util.TreeSet<String> words = new java.util.TreeSet<>();
+        File[] files = new File("/data/data/com.google.android.inputmethod.latin/files/personal/userhistory").listFiles();
+        if (files != null) for (File f : files) {
+            try {
+                Marisa.keys(java.nio.file.Files.readAllBytes(f.toPath()), k -> {
+                    String w = new String(k, java.nio.charset.StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT);
+                    if (w.matches("[a-z]{1,16}")) words.add(w);
+                });
+            } catch (RuntimeException e) { System.err.println("format changed: " + e); }
+        }
+        System.out.println("words:" + String.join(" ", words) + ":end");
+    }
+
+    /** Stopping the service also stops the watch's key stream, which saves its battery. */
+    static void toggleKeys() throws Exception {
+        String service = "dev.local.macros/.WatchKeys";
+        boolean on = sh("dumpsys activity services " + service).contains("ServiceRecord");
+        sh(on ? "am stop-service -n " + service : "am start-foreground-service -a run -n " + service);
+        System.out.println("Watch shortcuts " + (on ? "OFF" : "ON"));
     }
 
     static double speed(Properties m) {
@@ -269,6 +301,11 @@ public final class Root {
 
     /** run <name> [delaySeconds]: [delay], open the app, play at the saved speed, then optionally close the app. */
     static void run(String name, int delay, boolean deferSleep, Properties m) throws Exception {
+        for (String mode : WatchMode.ALL) if ("1".equals(m.getProperty(mode))) { // dial 66, 33 or 44: the service turns it on or off
+            sh("am start-foreground-service -a " + mode + " -n dev.local.macros/.WatchKeys");
+            return;
+        }
+        if ("1".equals(m.getProperty("keys"))) { toggleKeys(); return; }
         long t0 = System.currentTimeMillis();
         if (deferSleep && session == null && Handoff.request(name).exists()) {
             // A local run is waiting for this code. Do not repeat its gestures.
@@ -442,6 +479,7 @@ public final class Root {
             System.out.flush();
             System.exit(0);
         }
+        else if (a.length == 1 && a[0].equals("gboard")) gboard();
         else if (a.length >= 2 && a[0].equals("play")) play(a[1], a.length > 2 ? Double.parseDouble(a[2]) : 1.0);
         else { System.err.println("usage: Root record <file> | play <name|file> [speed]"); System.exit(2); }
     }

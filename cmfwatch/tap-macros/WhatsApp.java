@@ -1,0 +1,213 @@
+package dev.local.macros;
+
+import android.graphics.Rect;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Scroll mode in WhatsApp: only search and chat names in the list, only messages and the message box in a chat. */
+final class WhatsApp {
+    private static final int MAX = ScreenCursor.LONGEST;
+
+    static boolean is(String pkg) { return pkg.equals("com.whatsapp") || pkg.equals("com.whatsapp.w4b"); }
+    static boolean isHint(String text) { return text.matches("(?i)message|search.*|ask meta ai.*|type a message"); }
+    static boolean isEntry(AccessibilityNodeInfo n) { return "entry".equals(id(n)); }
+    static String boxName(AccessibilityNodeInfo n) { return isEntry(n) ? "Message" : "Search chats"; }
+
+    private static String id(AccessibilityNodeInfo n) {
+        String s = n.getViewIdResourceName();
+        return s == null ? "" : s.substring(s.indexOf('/') + 1);
+    }
+
+    private static final class Found {
+        AccessibilityNodeInfo entry, search, field, list, voice;
+        final List<AccessibilityNodeInfo> names = new ArrayList<>();
+        long listArea;
+    }
+
+    /** False when this is some other WhatsApp page, which then shows as any app does. */
+    static boolean read(AccessibilityNodeInfo root, List<ScreenCursor.Item> out, ScreenCursor.Shape shape) {
+        Found f = new Found();
+        look(root, f, 0);
+        boolean ours = f.entry != null || !f.names.isEmpty() || f.field != null;
+        if (f.entry != null) chat(root, f, out, shape);
+        else if (ours) list(f, out, shape);
+        note(root, ours ? shape.view : "other", out);
+        return ours;
+    }
+
+    private static final java.util.Set<String> noted = new java.util.HashSet<>();
+
+    /** For fixing this after a WhatsApp update: element names, types and sizes of each kind of page, once, never any text. */
+    private static void note(AccessibilityNodeInfo root, String view, List<ScreenCursor.Item> out) {
+        if (!noted.add(view)) return;
+        StringBuilder b = new StringBuilder("## " + view + ":");
+        for (ScreenCursor.Item it : out) b.append(' ').append(it.kind.replace(' ', '-')).append(it.label.length());
+        outline(root, b.append('\n'), 0, new int[1]);
+        // One small file per kind of page, kept until a later look replaces it.
+        try (java.io.FileWriter w = new java.io.FileWriter("/data/local/tmp/tapmacros-whatsapp-" + view + ".txt")) { w.write(b.toString()); }
+        catch (java.io.IOException e) { System.err.println("note: " + e); }
+    }
+
+    private static void outline(AccessibilityNodeInfo n, StringBuilder b, int depth, int[] count) {
+        if (depth > 50 || count[0]++ > 400) return;
+        String type = String.valueOf(n.getClassName());
+        Rect r = ScreenCursor.boxOf(n);
+        b.append(" ".repeat(Math.min(depth, 40))).append(type.substring(type.lastIndexOf('.') + 1)).append(" #").append(id(n))
+                .append(n.isClickable() ? " C" : "").append(n.isLongClickable() ? " L" : "").append(n.isEditable() ? " E" : "")
+                .append(n.isScrollable() ? " S" : "").append(n.isVisibleToUser() ? "" : " hidden")
+                .append(n.getText() == null ? "" : " t" + n.getText().length())
+                .append(n.getContentDescription() == null ? "" : " d" + n.getContentDescription().length())
+                .append(' ').append(r.toShortString()).append('\n');
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i, ScreenCursor.PREFETCH);
+            if (c != null) outline(c, b, depth + 1, count);
+        }
+    }
+
+    private static void look(AccessibilityNodeInfo n, Found f, int depth) {
+        if (depth > 70 || !n.isVisibleToUser()) return;
+        String id = id(n);
+        if (id.equals("entry") && n.isEditable()) f.entry = n;
+        else if (n.isEditable() && f.field == null) f.field = n;
+        if (id.equals("conversations_row_contact_name") || id.equals("contactpicker_row_name")) f.names.add(n);
+        if (f.search == null && (id.equals("my_search_bar") || id.equals("menuitem_search") || id.equals("search_bar_inner_layout"))) f.search = n;
+        if (isVoice(n, id)) f.voice = n;
+        if (n.isScrollable()) {
+            Rect r = ScreenCursor.boxOf(n);
+            long area = (long) r.width() * r.height();
+            if (area > f.listArea) { f.listArea = area; f.list = n; }
+        }
+        for (int i = 0, count = n.getChildCount(); i < count; i++) {
+            AccessibilityNodeInfo c = n.getChild(i, ScreenCursor.PREFETCH);
+            if (c != null) look(c, f, depth + 1);
+        }
+    }
+
+    private static boolean isVoice(AccessibilityNodeInfo n, String id) {
+        return id.equals("voice_note_btn") || id.equals("voice_note_button")
+                || (n.isClickable() && ScreenCursor.clean(n.getContentDescription()).matches("(?i)voice message.*") && !id.contains("row"));
+    }
+
+    /** The microphone beside the message box, or null. */
+    static AccessibilityNodeInfo voice(AccessibilityNodeInfo root) {
+        Found f = new Found();
+        look(root, f, 0);
+        return f.entry == null ? null : f.voice;
+    }
+
+    private static ScreenCursor.Item item(AccessibilityNodeInfo n, String label, String kind) {
+        ScreenCursor.Item it = new ScreenCursor.Item();
+        it.node = n;
+        it.label = label;
+        it.kind = kind;
+        it.source = "app";
+        n.getBoundsInScreen(it.box);
+        return it;
+    }
+
+    private static void back(List<ScreenCursor.Item> out) {
+        ScreenCursor.Item it = new ScreenCursor.Item();
+        it.key = 4;
+        it.label = "Back to chats";
+        it.kind = "Phone button";
+        it.source = "own";
+        out.add(it);
+    }
+
+    /** The nearest pressable thing at or above a node. */
+    private static AccessibilityNodeInfo press(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo up = n;
+        for (int i = 0; i < 9 && up != null; i++, up = up.getParent()) if (up.isClickable()) return up;
+        return n;
+    }
+
+    private static void list(Found f, List<ScreenCursor.Item> out, ScreenCursor.Shape shape) {
+        shape.view = f.field != null ? "search" : "list";
+        AccessibilityNodeInfo search = f.field != null ? f.field : f.search == null ? null : press(f.search);
+        String typed = f.field == null || f.field.isShowingHintText() ? "" : ScreenCursor.clean(f.field.getText());
+        if (isHint(typed)) typed = "";
+        if (search != null) out.add(item(search, typed.isEmpty() ? "Search" : "Search: " + typed, "Search"));
+        shape.head = out.size();
+        for (AccessibilityNodeInfo n : f.names) {
+            String name = ScreenCursor.own(n);
+            if (name.isEmpty()) continue;
+            AccessibilityNodeInfo row = press(n);
+            ScreenCursor.Item it = item(row, name, "Chat");
+            it.state = unread(row, 0);
+            out.add(it);
+        }
+        // After a search the results come first; otherwise search does.
+        shape.start = !typed.isEmpty() && out.size() > shape.head ? shape.head : 0;
+        shape.tail = 0;
+        if (f.field != null) { back(out); shape.tail = 1; }
+    }
+
+    private static String unread(AccessibilityNodeInfo n, int depth) {
+        if (id(n).equals("conversations_row_message_count")) {
+            String s = ScreenCursor.clean(n.getText());
+            return n.isVisibleToUser() && s.matches("[0-9]+") ? s + " new" : "";
+        }
+        for (int i = 0; i < n.getChildCount() && depth < 12; i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            String s = c == null ? "" : unread(c, depth + 1);
+            if (!s.isEmpty()) return s;
+        }
+        return "";
+    }
+
+    private static void chat(AccessibilityNodeInfo root, Found f, List<ScreenCursor.Item> out, ScreenCursor.Shape shape) {
+        shape.view = "chat";
+        if (f.list != null) for (int i = 0; i < f.list.getChildCount(); i++) {
+            AccessibilityNodeInfo row = f.list.getChild(i, ScreenCursor.PREFETCH);
+            if (row == null || !row.isVisibleToUser()) continue;
+            Message m = new Message();
+            m.read(row, 0);
+            String label = m.label();
+            if (!label.isEmpty()) out.add(item(row, label, "Message"));
+        }
+        shape.start = Math.max(0, out.size() - 1); // the newest message
+        out.add(item(f.entry, "Write a message", "Text box"));
+        shape.tail = 2;
+        if (f.voice != null) { out.add(item(f.voice, "Voice message", "Record")); shape.tail++; }
+        back(out);
+    }
+
+    /** One message row put into words: who, what, when. */
+    static final class Message {
+        String who = "", time = "";
+        boolean mine;
+        final StringBuilder text = new StringBuilder(), said = new StringBuilder();
+
+        void read(AccessibilityNodeInfo n, int depth) {
+            if (depth > 30 || !n.isVisibleToUser()) return;
+            add(id(n), ScreenCursor.clean(n.getText()), ScreenCursor.clean(n.getContentDescription()));
+            if (id(n).startsWith("quoted_")) return; // the message being answered
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i, ScreenCursor.PREFETCH);
+                if (c != null) read(c, depth + 1);
+            }
+        }
+
+        void add(String id, String t, String d) {
+            if (id.startsWith("quoted_") || id.contains("date_divider") || id.contains("reaction") || id.contains("forward")) return;
+            if (id.startsWith("name_in_group")) { if (who.isEmpty()) who = t; return; }
+            if (id.equals("date")) { time = t; return; }
+            if (id.equals("status")) { mine = true; return; }
+            if (id.startsWith("message_text") || id.startsWith("caption")) { if (!t.isEmpty() && text.indexOf(t) < 0) join(text, t); return; }
+            String s = t.isEmpty() ? d : t;
+            if (!s.isEmpty() && said.indexOf(s) < 0 && said.length() < 120) join(said, s);
+        }
+
+        private static void join(StringBuilder b, String s) { b.append(b.length() == 0 ? "" : ", ").append(s); }
+
+        String label() {
+            String what = text.length() > 0 ? text.toString() : said.toString();
+            if (what.isEmpty()) return "";
+            String from = mine ? "You: " : who.isEmpty() ? "" : who + ": ";
+            if (what.length() > MAX) what = what.substring(0, MAX) + "…";
+            return from + what + (time.isEmpty() ? "" : " · " + time.toLowerCase(Locale.ROOT));
+        }
+    }
+}

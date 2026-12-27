@@ -1,0 +1,14 @@
+# Asynchronous, so a failed relay cannot hold up Android startup.
+service cmf-presenter /system/bin/sh /vendor/odm/etc/cmf-presenter.sh
+    class late_start
+    user root
+    group root log readproc
+    seclabel u:r:su:s0
+    disabled
+    oneshot
+
+on zygote-start && property:ro.product.device=curtana && property:ro.build.version.incremental=S911USQU8GZIF
+    start cmf-presenter
+
+on property:init.svc.zygote=restarting
+    stop cmf-presenter

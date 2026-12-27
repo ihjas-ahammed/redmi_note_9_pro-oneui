@@ -168,7 +168,8 @@ public class Floater extends Service {
     static void openApp(String pkg, String act, boolean fresh) throws Exception {
         // open the app like a user would, wait until it has focus, then let it finish drawing,
         // so that recording and replay both start from the same settled screen
-        AdbShell.run((fresh ? "am force-stop " + pkg + "; " : "") + "am start -n " + pkg + "/" + act);
+        if (!fresh && pkg.equals(Root.parseFocus(AdbShell.run("dumpsys window | grep -m1 mCurrentFocus")))) return;
+        AdbShell.run(Root.launchCommand(pkg, act, fresh));
         for (int i = 0; i < 40; i++) {
             if (AdbShell.run("dumpsys window | grep -m1 mCurrentFocus").contains(pkg)) break;
             Thread.sleep(300);
@@ -201,16 +202,23 @@ public class Floater extends Service {
                         layout.y = playbackY;
                         wm.updateViewLayout(pill, layout);
                     }
-                    active = true; t0 = System.currentTimeMillis();
-                    dot.setTextColor(rec ? 0xFFFF8177 : 0xFF84E4B5);
-                    if (!rec && !dialCode.isEmpty()) switchAudio.setVisibility(View.VISIBLE);
-                    stop.setText(rec ? "Stop & save" : "Stop");
-                    tick();
+                    if (!rec) live(false);
                 });
                 // show white dots where the replay touches, so a macro that "does nothing" can be diagnosed
                 if (!rec) { prevTouches = AdbShell.run("settings get system show_touches").trim(); AdbShell.run("settings put system show_touches 1"); }
                 String launch = rootCmd(this, rec ? "record " + f.getAbsolutePath() : "run " + name + " 0");
+                if (rec) AdbShell.run("rm -f /data/local/tmp/macro.log");
                 android.util.Log.w("Floater", "launch: " + AdbShell.run(launch));
+                if (rec) {
+                    boolean ready = false;
+                    for (int i = 0; i < 50 && !ready; i++) {
+                        ready = AdbShell.run("cat /data/local/tmp/macro.log").contains("recording /dev/input/");
+                        if (!ready) Thread.sleep(100);
+                    }
+                    if (stopping) { AdbShell.run(STOP_CMD); return; }
+                    if (!ready) throw new java.io.IOException("Recorder did not start");
+                    ui.post(() -> { if (!stopping && running) live(true); });
+                }
                 Thread.sleep(2000);
                 while (true) {
                     String r = AdbShell.run("ps -A -o ARGS | grep -c '[R]oot " + (rec ? "record" : "run") + "'");
@@ -226,6 +234,14 @@ public class Floater extends Service {
             }
             ui.post(() -> finish(rec, f));
         }).start();
+    }
+
+    void live(boolean rec) {
+        active = true; t0 = System.currentTimeMillis();
+        dot.setTextColor(rec ? 0xFFFF8177 : 0xFF84E4B5);
+        if (!rec && !dialCode.isEmpty()) switchAudio.setVisibility(View.VISIBLE);
+        stop.setText(rec ? "Stop & save" : "Stop");
+        tick();
     }
 
     void tick() {

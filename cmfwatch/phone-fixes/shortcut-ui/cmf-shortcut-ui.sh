@@ -7,7 +7,6 @@ apk=$dir/preview.apk
 ui=com.samsung.android.incallui
 stock=19b1c9aca978d6346ef014b6e99c49afe88ee4f8e0d56491d25f419a6aa32f5e
 filtered=ad02f477c0d091ab883593de222c68a4525016b2f08e8988bd10ceeb18a9226d
-bridge=7e1d63b1dc990d3e5934a8d31fa5dfc0faa45ecdf49f8ab6be4410ae21f7a352
 note() { log -t CMFShortcutUI "$*"; }
 skip() { note "Skipped: $*"; exit 0; }
 matches() {
@@ -31,8 +30,9 @@ if [ "$#" = 0 ]; then
         /data/app/~~*/"$ui"-*/base.apk) ;;
         *) skip "unexpected package path" ;;
     esac
-    redir=$(cmd package path dev.local.hotspot) || skip "no Call Toggles"
-    matches "${redir#package:}" "$bridge" || skip "Call Toggles changed"
+    # 1.2 (3) and later answer the filter. Without an answer the filter shows Samsung's screen.
+    v=$(dumpsys package dev.local.hotspot | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | head -n 1)
+    [ "${v:-0}" -ge 3 ] || skip "no Call Toggles"
     z=$(pidof zygote64) || skip "no 64-bit app launcher"
     exec nsenter -t "$z" -m -- /system/bin/sh "$0" "$z" "$target"
 fi

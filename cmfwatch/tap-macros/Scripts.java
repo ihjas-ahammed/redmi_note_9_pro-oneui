@@ -12,7 +12,7 @@ import static dev.local.macros.Main.*;
 final class Scripts {
     private static final String VOICE_HINT = "WhatsApp · Leave the phone unlocked. Speak when Recording appears. Hang up to send the voice note to Miles and return Home.";
     private static String hint(Properties m) { return Miles.voice(m) ? VOICE_HINT : MILES_HINT; }
-    private static final String MILES_HINT = "WhatsApp · Leave the phone unlocked. Speak in English when Listening appears. Hang up to send the text to Miles and return Home. Google can process audio online. Offline dictation stays on the phone.";
+    private static final String MILES_HINT = "WhatsApp · Leave the phone unlocked. Speak in English when Listening appears. Hang up to send the text to Miles and return Home. Google can process audio online.";
     private final Main ui;
     Scripts(Main ui) { this.ui = ui; }
 
@@ -203,6 +203,7 @@ final class Scripts {
         ui.appPkg = start.getProperty("pkg");
         ui.appAct = start.getProperty("act");
         ui.appLabel = start.getProperty("label");
+        ui.appStay = "1".equals(start.getProperty("stay"));
         ui.appTile = ui.button("", SURFACE, TEXT);
         ui.appTile.setOnClickListener(v -> ui.pickApp());
         ui.fresh = new CheckBox(ui);

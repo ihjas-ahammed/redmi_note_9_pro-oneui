@@ -1,0 +1,19 @@
+package dev.local.macros;
+
+/** What the crown does while a special watch mode is on. The normal shortcuts are paused meanwhile. */
+interface WatchMode {
+    /** Their names, also the flag in the macro entry that holds the dial code: 66, 33 and 44. */
+    java.util.List<String> ALL = java.util.List.of("cursor", "reply", "books");
+
+    void turn(int steps);
+    /** Which click of a quick series this is: 1, then 2 and 3 for a double and triple click. */
+    void click(int count);
+    /** The last double click turned out to be the start of a hold: take it back if possible. */
+    default void notDouble() {}
+    /** Crown held. True when that should end the mode. */
+    boolean hold();
+    /** The power button was pressed: end without touching what is on the screen. Called before close. */
+    default void taken() {}
+    /** again: it was held off, and holding once more within a few seconds brings it back. */
+    void close(boolean again);
+}

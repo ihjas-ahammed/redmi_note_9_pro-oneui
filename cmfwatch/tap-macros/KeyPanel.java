@@ -19,7 +19,32 @@ final class KeyPanel {
 
     KeyPanel(Main activity) { a = activity; }
 
+    /** Hidden entries for the watch's own dial codes. They replace anything older on the same code. */
+    private void addDialCodes() {
+        addDialCode("9", "Watch_Keys_Toggle", "keys");
+        addDialCode("66", "Watch_Scroll_Mode", "cursor");
+        addDialCode("33", "Watch_Reply_Mode", "reply");
+        addDialCode("44", "Watch_Books_Mode", "books");
+    }
+
+    private void addDialCode(String code, String name, String what) {
+        String[] files = a.dir().list((d, f) -> f.endsWith(".meta"));
+        if (files != null) for (String f : files) {
+            String n = f.substring(0, f.length() - 5);
+            java.util.Properties old = Floater.readMeta(a, n);
+            if (!n.equals(name) && code.equals(old.getProperty("number"))) {
+                old.remove("number");
+                Floater.writeMeta(a, n, old);
+            }
+        }
+        java.util.Properties m = new java.util.Properties();
+        m.setProperty("number", code);
+        m.setProperty(what, "1");
+        Floater.writeMeta(a, name, m);
+    }
+
     void build() {
+        addDialCodes();
         actions.put("", "No action");
         actions.put("down", "Scroll down");
         actions.put("up", "Scroll up");
@@ -43,7 +68,7 @@ final class KeyPanel {
         run.setOnClickListener(v -> start(true));
         stop.setOnClickListener(v -> { if (WatchKeys.active != null) WatchKeys.active.finish("Stopped"); });
         a.keys.addView(card);
-        a.keys.addView(a.caption("Test runs for 2 minutes without actions. Run enables your mappings for 15 minutes while the phone is awake and unlocked. Stop from here or the notification. Reading watch diagnostics uses extra battery."), a.below(12));
+        a.keys.addView(a.caption("Test runs for 2 minutes without actions. Run keeps listening until you stop it, or dial 9 on the watch to turn shortcuts on or off. Actions work while the phone is awake and unlocked. Stop from here or the notification. Reading watch diagnostics uses extra battery."), a.below(12));
         a.keys.addView(a.label("Mappings", 18, TEXT, true), a.below(22));
         a.keys.addView(a.caption("Tap a row to assign an action. New button codes appear during testing. Avoid sensitive actions."), a.below(5));
         a.keys.addView(rows = a.column(), a.below(4));
@@ -75,7 +100,10 @@ final class KeyPanel {
         switch (code) {
             case 30: return "Clockwise";
             case 31: return "Counterclockwise";
-            case 0x04000001: return "Crown click (likely)";
+            case Crown.CLICK: return "Crown click";
+            case Crown.PRESS: return "Crown press";
+            case Crown.LONG: case Crown.HOLD: case Crown.HOLD_6S: return "Crown hold";
+            case Crown.LONG_RELEASE: return "Crown hold released";
             default: return String.format(Locale.ROOT, "Key 0x%08X", code);
         }
     }

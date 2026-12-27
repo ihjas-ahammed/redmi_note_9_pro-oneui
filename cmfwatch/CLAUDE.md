@@ -57,6 +57,7 @@ Nothing X and Gadgetbridge are disabled on the phone. Only one app can talk to t
 | SpO2 | 0x1b |
 | battery | 0x24 |
 | steps % of goal | 0x25 |
+| set by the phone (weather, sun times, goals) | see [below](#watchface-limits-and-live-data-from-the-phone-firmware-10073-27-dec-2026) |
 
 **Limits:**
 - No tap or interaction support.
@@ -139,6 +140,68 @@ Details in `README.md` and `docs/quick-reply-notes.md`. Build each app with its 
 - **4.9 mute-to-send was removed (user request).** Watch mute = 250 ms of exact zeros, but pauses in speech also gave zeros, so one session (21:22) sent clips 1-4 within 11 s ("loop"). Don't reuse the zero rule for splitting speech. 4.8.1 has versionCode 15 so it installs over 4.9. Note: a panel-off test at 21:21 also ran during a user session and may have disrupted it.
 - **Dead ends (don't retry).** WhatsApp's own recorder: "Can't record voice messages during a phone call" during the dial-35 session and via Muse Watch's voice-button mic route. Root `am start` share fails: WhatsApp has no access to a MediaStore URI granted by root; the share must come from the owning app.
 - **Typed dictation** (4.7) is still available with `milestext=1` in the private `Miles_Dictation.meta`. Its last live test stopped before Send, cause unknown. Keep the meta and any audio out of git.
+
+## Watchface limits and live data from the phone (firmware 1.0.0.73, 27 Dec 2026)
+
+Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmware/appdis.py). **Not tried on the watch** unless noted. The installed firmware version is still unverified.
+
+**How many faces:** 7 at most = 6 faces + 1 photo album face (id -1). Adding is refused when the list holds more than 6 entries, or already 6 that are not the album (`FUN_100de10c`, `FUN_100dcfa8`). Built-in faces (ids 273-277, 280) share those 6 places. The last face can't be deleted. A full watch takes the whole upload and refuses at the end with `0x0A`.
+
+**What a face can draw:** digits and pre-made pictures only, no text. The source value drives:
+- a picture list: `index = value % count`, **count is one byte, so 255 at most** (`0x101b7810`). Negative values are made positive first.
+- a number: decimal digits with one shared 10-picture set.
+- meta byte 10 (flags, `0x100daafc`): `flags & 7` = 0-5 are comparisons of the value with the signed 24-bit number in meta 11-13 (a widget shows only when it holds), 7 picks decimal digit n, bit 3 means a constant. Tag `0x02` is a list of such conditions, all of which must hold. No other arithmetic.
+
+**Sources the phone can set.** Getter table at `0x101F371C`, ids 0x00-0x8d. Phone commands are in reCMF's `CmfCommand`.
+
+| Id | Shows | Phone sends | Range |
+|---|---|---|---|
+| 0x30 | weather type (**not** battery) | weather, today | 0-255, unchecked |
+| 0x36 / 0x37 | temperature now, °C / °F | weather, today | byte - 100, so -100..155 |
+| 0x5f / 0x60 / 0x61 | now / high / low in the chosen unit | weather, today | same |
+| 0x5e | 1 when the unit is °F | unit setting | 0-1 |
+| 0x84 / 0x85 | sunrise hour / minute, always 24 h | first of 7 sunrise times | 0-23 / 0-59 |
+| 0x86 / 0x87 | sunset hour / minute | same | 0-23 / 0-59 |
+| 0x82 / 0x83 | % of the day / night gone | from the above | 0-100 |
+| 0x6b | exercise goal, minutes | goals | **30-90** |
+| 0x6e | goal in hours | goals | **6-12** |
+| 0x25 / 0x26 / 0x27 / 0x49 / 0x6c / 0x6f | goal reached in % | goals | 0-100, depends on activity |
+
+- Weather is one message (`WEATHER_SET_1`): today + 6 days of (type, now, high, low, humidity, AQI u16, UV, wind), 24 hours of (temperature, type), 32 bytes place name, 7 sunrise/sunset times. The watch does not check these. Temperatures read as "no data" while the place name is empty.
+- **Goals are checked** (`0x100ce544`) and the whole message is refused outside: steps 2000-30000, distance 1000-99000 m, calories 100-5000, exercise 30-90, stand 6-16, hours 6-12.
+- Not available to faces: humidity, UV, wind, notifications, music, connection state, any text. AQI (0x8b) was not checked.
+- Steps, heart rate, SpO2, sleep and battery come from the watch.
+
+**Sending words through numbers** (costs the real weather, sun times or goals):
+- Sunrise + sunset + both goals: 24 x 60 x 24 x 60 x 61 x 7, about 885 million combinations = **6 letters** (A-Z and space) at most, 5 comfortably. As words: 6 slots with 24, 60, 24, 60, 61 and 7 choices.
+- With the 3 temperatures and the weather type too: 12 letters at most, about 9 comfortably, or 4 more word slots (156 usable values per temperature, 255 for the type).
+- **Best for sentences:** up to 255 finished sentences as pictures, chosen by the weather type alone. Sun times and goals stay real.
+- For free text use a notification (below).
+- Unknown: how fast a face redraws after a push, and whether goals are written to flash each time. Test with one number first.
+
+## Watch notification popup (firmware 1.0.0.73)
+
+- `message_msgbox` (`FUN_1006a7a0`): the message sits in a **394 x 138 px** box, font sans32, line height 43. **Three lines show and the rest is cut off with no sign.** The title is one line.
+- reCMF passes at most 64 bytes of title and 128 bytes of text, so the box is the real limit: about 60 letters.
+- `tap-macros/Lines.java` measures text with the font's own widths (`res/raw/watchfont.bin`, made by [tools/firmware/watchfont.py](tools/firmware/watchfont.py)) for a 340 px box and lets the watch break the lines. **Don't send line breaks:** lines broken on the phone came out misaligned, and the user asked for whole cards instead of line-by-line scrolling.
+
+## Crown modes: 66, 33, 44 (Tap Macros 5.9, Call Toggles 2.4, 27 Dec 2026)
+
+User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in step with any change.
+
+- `WatchKeys` holds one `WatchMode`: `ScrollMode` (66, screen reading in `ScreenCursor`, WhatsApp layout in `WhatsApp`), `ReplyMode` (33), `BooksMode` (44, `BookPage` reads Play Books). A mode is a `.meta` with `number` and `cursor`, `reply` or `books` = 1. Root helpers talk over `HelperLink`. Only one UiAutomation can exist at a time.
+- **Crown codes:** press 0x20000001, click release 0x04000001, long press 0x10000001 (about 0.5 s), hold 0x00200001 (2 s), long release 0x02000001, turn 30 / 31. In a quick series the second release comes late and the third is often lost, so clicks 2 and 3 count on press (`Crown`). One flick of the crown can send two turns 0.25 s apart.
+- **What the user wants:** hold = back or exit, hold again within 5 s = back on without dialling, double click = Back or delete, triple = cancel typing. Exiting 66 always goes Home. Letters likeliest first (never A-Z), then numbers, then symbols, space one turn back.
+- **While a mode is on** (`Panel`, root): touch is blocked (EVIOCGRAB on `fts_ts`), auto-rotate is off, and a screen that was off stays black. The power button or a ringing call ends the mode and gives everything back. Never remove that failsafe. Code 9 does not block touch; the user was asked and hasn't answered.
+- **Lock screen:** the user's lock widget set to OFF means the phone unlocks itself when the screen turns on (`UnlockService`). Never tell the user to unlock.
+- **Black without a flash:** Android lights the backlight about 0.7 s before a helper can cut the panel's power. Hold `/sys/class/backlight/panel0-backlight/bl_power` at 4 from before the wake; Android sets it back to 0 on every display enable, so keep writing it. A normal off/on always restores the light.
+- **Launching a helper through loopback adb** needs `& sleep 0.4` at the end. Without it the helper can die with the shell before `setsid` runs. This was the cause of "Phone is locked" and of dials lighting the screen.
+- **Play Books:** `books.db` (copied, read, deleted) lists the books. The words of the open page are in the text view `left_page` (and `right_page`), pages turn with the scroll actions of `book_view`. Checked over 8 pages against the book's own text: nothing missing. Scanned books have no words.
+- **Recording in 66:** WhatsApp refuses to start during a call, so its recorder starts first and the watch is called afterwards. That order is **untested**. The self-placed call to the watch itself connected in 0.8 s.
+- **Test hooks (root):** `am start-foreground-service -n dev.local.macros/.WatchKeys -a cursor|reply|books`, `-a key --ei code N`, `-a stop`. `BookPage test next,prev` prints lengths and timings only. Don't run them, and don't install, while the user is in a mode: check for `BookPage` or `ScreenCursor` in `ps` first.
+- **Quick codes:** `Fast.java` ends the call in about 40 ms and then runs the macro. Presenter moved from 9 to 8; 9 toggles the crown shortcuts.
+- **Call Toggles is built from smali** (`hotspot-bridge/app/build.sh`), because the 1.7 on the phone was newer than the Java here. `Fast.java` is compiled in; change the other classes in both places.
+- **Waiting for a reboot:** [dial-gate](phone-fixes/dial-gate/) (Bluetooth no longer pauses music for shortcut codes).
 
 ## Next steps (pending)
 1. Hear back how Pastel Stack installs or looks on the watch, and adjust.
