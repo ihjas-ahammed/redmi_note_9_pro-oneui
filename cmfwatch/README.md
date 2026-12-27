@@ -53,6 +53,7 @@ was pushed and is awaiting a result.
 | `66` | Crown mode: move through the phone's screen and press things, type, record |
 | `33` | Crown mode: answer notifications, also with the phone locked |
 | `44` | Crown mode: read a book from Play Books on the watch |
+| `661` | Spotify: pick a playlist with the crown, then volume and pause |
 | `77`, `771` to `779` | The newest gallery picture as watchface, or the 1st to 9th newest |
 | `77N` + `2`, `4`, `5`, `6` or `8` | The same picture zoomed in at the top, left, middle, right or bottom (`7715`: middle of the newest) |
 | `770` | Take the picture off the watch |
@@ -157,7 +158,7 @@ Verified: pair as root, then a cold reboot re-paired by itself. Undo: rename `au
 
 ## Phone: Tap Macros (`tap-macros/`)
 
-Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 7.2 opens on
+Java, no Gradle (`bash build.sh`, install with `adb install -r TapMacros.apk`). Version 7.5 opens on
 **Macros**. Tap **+ New** to choose a starting app and record. Use **Stop & save** on the floating
 control to finish. The recorder drops the last contact so the Stop tap is excluded. Each card
 has playback and audio controls. Edit the dial code or delete a recording in **Settings**.
@@ -188,7 +189,9 @@ is on, touch and auto-rotate are off and a screen that was off stays black. **Th
   only search, chats, messages and the message box. In a text box the crown types.
 * `33` lists notifications that can be answered and writes the reply. It needs no internet and works while locked.
 * `44` lists your latest Play Books titles, then shows the page three lines at a time and turns the real page along.
-* In `66`, voice messages use the watch's Assistant button for the microphone: press it, speak, click to mute, hold to send.
+* `661` lists the Spotify playlists you opened last. Click plays one, then turning is the volume and a click pauses.
+* Sound and microphone in `66` and `661` go to your earbuds. Without them the watch is speaker and microphone: when something
+  wants to play or record, it waits until you press Assistant on the watch. In a voice message, click mutes and hold sends.
 * Letters come likeliest first, from a [word list](tap-macros/README.words.md), the words Gboard has learned and the
   replies you send. These stay in the app's private storage.
 

@@ -32,7 +32,8 @@ final class ScrollMode implements WatchMode {
     private volatile boolean closed;
     private boolean loading, awakeNow;
     private final Crown crown;
-    private final AssistantMic assistant;
+    private final Speaker speaker;
+    private final MusicGuard guard;
     private final Runnable single = () -> {
         if (closed || speller != null || apps != null) return;
         ask("click");
@@ -44,10 +45,10 @@ final class ScrollMode implements WatchMode {
         this.c = c;
         this.stay = stay;
         screen = new Screen(c);
-        assistant = new AssistantMic(c);
-        new Thread(() -> AssistantMic.restore(c), "assistant").start(); // in case the last one was killed
         helper = new HelperLink(c, ScreenCursor.class, ScreenCursor.SOCKET, Apps.home(c));
         card = new WatchCard(c, channel, "Scroll mode ON", "Turn to pick · click opens · hold or dial 66 to exit");
+        speaker = new Speaker(c, card);
+        guard = new MusicGuard(c, speaker, card, this::busy);
         awakeNow = usable();
         new Thread(() -> Typing.prepare(c), "words").start();
         if (stay || !awakeNow) showApps(); else ask("move 0");
@@ -97,7 +98,7 @@ final class ScrollMode implements WatchMode {
         });
     }
 
-    // ---- recording. The watch's microphone opens when you press Assistant on it, never through a call.
+    // ---- sound and recording. Assistant on the watch opens its speaker and microphone for the whole mode, never through a call.
 
     private String to;                 // WhatsApp: the chat a voice message is being made for, else null
     private int note = VoiceNote.WAIT;
@@ -110,26 +111,13 @@ final class ScrollMode implements WatchMode {
 
     private boolean busy() { return to != null || recording; }
 
-    private void arm() {
-        io.execute(() -> {
-            try { assistant.arm(); }
-            catch (Exception e) {
-                Log.w("ScrollMode", e);
-                main.post(() -> { if (!closed) card.show("Watch mic problem", "Assistant may not open it. Hold to stop.", true); });
-            }
-        });
-    }
-    private void disarm() { io.execute(assistant::release); }
-
     private void startNote(String chat) {
         to = chat;
         note = VoiceNote.WAIT;
-        card.show("Press Assistant", "on the watch, then talk · for " + chat + " · hold cancels", true);
-        arm();
-        io.execute(() -> {
+        speaker.needMic("then talk · for " + chat, () -> io.execute(() -> {
             try { VoiceNote.begin(c, this::note); }
             catch (Exception e) { Log.w("ScrollMode", e); main.post(() -> { if (!closed) endNote("Not recording", "Could not start the recorder"); }); }
-        });
+        }), () -> endNote("Not recording", "Assistant was not pressed"));
     }
 
     private static String clock(long ms) { return ms / 60000 + ":" + String.format(java.util.Locale.ROOT, "%02d", ms / 1000 % 60); }
@@ -140,10 +128,10 @@ final class ScrollMode implements WatchMode {
         switch (state) {
             case VoiceNote.TALK: card.show("Listening", "Click mutes · hold sends to " + to, true); break;
             case VoiceNote.MUTE: card.show("Muted · " + clock(ms), "Click goes on · hold sends to " + to, true); break;
-            case VoiceNote.LOST: card.show("Paused · " + clock(ms), "Press Assistant to go on · hold sends to " + to, true); break;
+            case VoiceNote.LOST: card.show("Paused · " + clock(ms), (speaker.headphones() ? "Earbuds mic is gone" : "Press Assistant to go on") + " · hold sends to " + to, true); break;
             case VoiceNote.SAVED:
+                speaker.micDone();
                 card.show("Sending · " + clock(ms), to, true);
-                disarm();
                 ask("note " + detail + " " + Base64.getEncoder().encodeToString(to.getBytes(StandardCharsets.UTF_8)));
                 break;
             case VoiceNote.FAILED: endNote(detail.isEmpty() ? "Cancelled" : "Not sent", detail.isEmpty() ? "Nothing was sent" : detail); break;
@@ -153,7 +141,7 @@ final class ScrollMode implements WatchMode {
 
     private void endNote(String title, String text) {
         to = null;
-        disarm();
+        speaker.micDone();
         card.show(title, text, true);
     }
 
@@ -162,24 +150,33 @@ final class ScrollMode implements WatchMode {
         VoiceNote.mute(!VoiceNote.muted());
     }
 
-    /** Some other app began to record. It goes on with the phone's microphone until Assistant opens the watch's. */
+    /** Some other app began to record. It pauses until the watch's microphone is open, if it has a pause button. */
     private void startOther() {
         recording = true;
-        paused = watchMic = explore = noStop = false;
+        paused = explore = noStop = false;
+        watchMic = speaker.open();
         quiet = 0;
-        arm();
-        other();
-        main.postDelayed(poll, 1000);
+        if (watchMic) { other(); main.postDelayed(poll, 1000); return; }
+        paused = true;
+        ask("pause");
+        Runnable goOn = () -> {
+            if (!recording) return;
+            watchMic = speaker.open();
+            if (!explore) pause(false);
+            other();
+            main.postDelayed(poll, 1000);
+        };
+        speaker.needMic("to record with its mic", () -> main.postDelayed(goOn, 300), goOn);
     }
 
     private void other() {
-        card.show(paused ? "Paused" : watchMic ? "Recording · watch mic" : "Recording · phone mic",
+        card.show(paused ? "Paused" : watchMic ? Speaker.earMic() ? "Recording · earbuds mic" : "Recording · watch mic" : "Recording · phone mic",
                 (paused ? "Click goes on" : "Click pauses") + " · hold finishes" + (watchMic ? "" : " · Assistant opens the watch mic"), true);
     }
 
     private void poll() {
         if (closed || !recording) return;
-        boolean now = assistant.input() != null;
+        boolean now = speaker.open();
         if (now != watchMic) { watchMic = now; if (!explore) other(); }
         ask("rec");
         main.postDelayed(poll, 1000);
@@ -196,8 +193,8 @@ final class ScrollMode implements WatchMode {
         if (command.equals("end")) {
             if (result.equals("Still recording")) { explore = noStop = true; return; }
             recording = false;
+            speaker.micDone();
             main.removeCallbacks(poll);
-            disarm();
         } else if (result.startsWith("No ")) { paused = false; explore = true; }
     }
 
@@ -209,12 +206,13 @@ final class ScrollMode implements WatchMode {
         recording = false; // finished on the phone, or paused with a button you picked: then the watch mic stays open
         main.removeCallbacks(poll);
         if (explore) return;
-        disarm();
+        speaker.micDone();
         ask("move 0");
     }
 
     /** Turns that arrive while the helper is busy are added up, so a fast spin never queues. */
     @Override public void turn(int step) {
+        if (speaker.waiting()) return;
         if (to != null) return;
         if (recording) { main.removeCallbacks(toggle); explore = true; }
         if (apps == null && !usable()) { showApps(); return; }
@@ -241,6 +239,7 @@ final class ScrollMode implements WatchMode {
     }
 
     @Override public void click(int count) {
+        if (speaker.waiting()) return;
         if (to != null || recording && !explore) { // a triple click throws a voice message away
             main.removeCallbacks(toggle);
             if (count == 1) main.postDelayed(toggle, crown.settles(SystemClock.elapsedRealtime()));
@@ -281,6 +280,7 @@ final class ScrollMode implements WatchMode {
 
     /** In the app list, holding opens the app. While typing it sends. Otherwise it exits. */
     @Override public boolean hold() {
+        if (speaker.waiting()) return false;
         if (to != null) {
             if (note < VoiceNote.SAVED) VoiceNote.finish(note != VoiceNote.WAIT); // nothing was said yet: cancel
             return false;
@@ -377,12 +377,14 @@ final class ScrollMode implements WatchMode {
 
     @Override public void close(boolean again) {
         if (to != null && note < VoiceNote.SAVED) VoiceNote.drop();
+        guard.close();
+        speaker.close();
         main.removeCallbacksAndMessages(null);
         card.close("Scroll mode OFF", WatchCard.bye(again));
         closed = true;
         screen.release();
         boolean goHome = apps == null && usable();
-        io.execute(() -> { assistant.release(); screen.leave(goHome); helper.close(); });
+        io.execute(() -> { screen.leave(goHome); helper.close(); });
         io.shutdown();
     }
 }

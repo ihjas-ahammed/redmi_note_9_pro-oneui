@@ -53,6 +53,7 @@ final class Guide {
         row(crown, "66", MODE, "Scroll the screen", "Pick and press anything on the phone. In an open text box, the crown types. With no app open you get your apps, most used first. Turning it off goes to the home screen.");
         row(crown, "33", MODE, "Answer notifications", "Works with the phone locked. No internet needed to type.");
         row(crown, "44", MODE, "Read a book", "Your latest books from Play Books, three lines at a time.");
+        row(crown, "661", MODE, "Spotify", "Turn to pick a playlist, click plays it on your earbuds, or on the watch without them. Then turning is the volume, click pauses, 2 clicks go back to the lists. Hold exits, the music stays.");
         LinearLayout photo = card("Photo on the watch", "Your gallery's pictures as watchface. They always use the same place.");
         row(photo, "77", MODE, "Newest picture", "It appears by itself after a few seconds.");
         row(photo, "771–779", MODE, "Pick one", "771 is the newest, 772 the one before it, and so on.");
@@ -76,7 +77,7 @@ final class Guide {
         move(book, "Search", "The last item, one turn back from the first");
         move(book, "Hold", "On a page: back to the list. In the list: exit");
         LinearLayout rec = card("Recording in 66", "Pick Voice message in a WhatsApp chat, or start a recording in any app. No call is made.");
-        move(rec, "Assistant", "Press it on the watch: its microphone opens. WhatsApp waits for this, other apps use the phone's until then. Press again to close it");
+        move(rec, "Assistant", "Sound and mic go to your earbuds when they are in. Without them, in 66 and 661 it opens the watch's speaker and microphone. When something wants to play or record, it is paused and you are asked to press it. The crown and cards rest until then. Press again to close it. Music goes on there after the mode; without earbuds it pauses when the link closes");
         move(rec, "Click", "Mute or go on");
         move(rec, "Hold", "Send, or finish the recording. Before you have spoken it cancels");
         move(rec, "Turn", "In other apps: pick a button yourself, such as pause or stop, then click it. Offered when none is found");

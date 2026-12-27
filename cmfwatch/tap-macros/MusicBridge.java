@@ -63,6 +63,41 @@ public final class MusicBridge extends NotificationListenerService {
         return new android.service.notification.StatusBarNotification[0];
     }
 
+    /**
+     * Pauses everything that plays through a media session. The answer lets it go on from the moment it was paused, or a
+     * touch before; null when nothing was playing.
+     */
+    static Runnable hold() {
+        MusicBridge b = live;
+        if (b == null || b.manager == null) return null;
+        java.util.Map<MediaController, Long> held = new java.util.LinkedHashMap<>();
+        for (MediaController c : b.manager.getActiveSessions(new ComponentName(b, MusicBridge.class))) {
+            PlaybackState s = c.getPlaybackState();
+            if (b.getPackageName().equals(c.getPackageName()) || s == null || s.getState() != PlaybackState.STATE_PLAYING) continue;
+            long at = s.getPosition() + (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+            boolean seek = (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0;
+            // Just begun: from its very start again. Otherwise half a second back.
+            held.put(c, !seek ? -1L : at < 4000 ? 0L : at - 500);
+            c.getTransportControls().pause();
+        }
+        if (held.isEmpty()) return null;
+        return () -> held.forEach((c, at) -> {
+            if (at >= 0) c.getTransportControls().seekTo(at);
+            c.getTransportControls().play();
+        });
+    }
+
+    static boolean playing() {
+        MusicBridge b = live;
+        PlaybackState s = b == null || b.spotify == null ? null : b.spotify.getPlaybackState();
+        return s != null && s.getState() == PlaybackState.STATE_PLAYING;
+    }
+
+    static void goOn() {
+        MusicBridge b = live;
+        if (b != null) { if (b.spotify != null) b.spotify.getTransportControls().play(); else b.wake(); }
+    }
+
     @Override public void onListenerConnected() {
         live = this;
         LockWidget.ensure(this);
@@ -182,6 +217,8 @@ public final class MusicBridge extends NotificationListenerService {
 
     private void volume() {
         AudioManager audio = getSystemService(AudioManager.class);
+        AudioDeviceInfo to = audio.getCommunicationDevice();
+        if (to != null && to.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return; // it comes from the watch itself
         boolean headset = false;
         for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
             int t = d.getType();

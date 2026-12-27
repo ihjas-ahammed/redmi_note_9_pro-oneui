@@ -16,7 +16,7 @@ final class WatchCard {
     private final Runnable show = this::showNow;
     private String title, text;
     private long shownAt;
-    private boolean closed;
+    private boolean closed, quiet;
 
     WatchCard(Context c, String channel, String title, String text) {
         this.c = c;
@@ -27,7 +27,7 @@ final class WatchCard {
 
     /** The first turn shows at once. During a spin the watch gets a steady few per second, then the final item. */
     void show(String title, String text, boolean now) {
-        if (closed) return;
+        if (closed || quiet) return;
         this.title = title;
         this.text = text;
         long time = SystemClock.elapsedRealtime(), wait = now ? 0 : Math.max(0, shownAt + GAP - time);
@@ -35,6 +35,14 @@ final class WatchCard {
         main.removeCallbacks(show);
         main.postDelayed(show, wait);
     }
+
+    /** This one, then none until awake(): each notification takes over the watch's screen. */
+    void last(String title, String text) {
+        quiet = false;
+        show(title, text, true);
+        quiet = true;
+    }
+    void awake() { quiet = false; }
 
     private void showNow() {
         shownAt = SystemClock.elapsedRealtime();

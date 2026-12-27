@@ -483,6 +483,28 @@ public final class Root {
         System.exit(0);
     }
 
+    /** Makes the connected earbuds the headset for calls and recording again. After Assistant that is the watch. */
+    private static void headset() throws Exception {
+        android.content.Context c = ReplayPower.context();
+        android.bluetooth.BluetoothAdapter bt = c.getSystemService(android.bluetooth.BluetoothManager.class).getAdapter();
+        new Thread(() -> {
+            try {
+                java.util.concurrent.CompletableFuture<android.bluetooth.BluetoothProfile> h = new java.util.concurrent.CompletableFuture<>();
+                bt.getProfileProxy(c, new android.bluetooth.BluetoothProfile.ServiceListener() {
+                    @Override public void onServiceConnected(int kind, android.bluetooth.BluetoothProfile p) { h.complete(p); }
+                    @Override public void onServiceDisconnected(int kind) {}
+                }, android.bluetooth.BluetoothProfile.HEADSET);
+                for (android.bluetooth.BluetoothDevice d : h.get(4, java.util.concurrent.TimeUnit.SECONDS).getConnectedDevices())
+                    if (!String.valueOf(d.getName()).startsWith("CMF Watch")) {
+                        System.out.println("headset " + android.bluetooth.BluetoothAdapter.class.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice.class, int.class).invoke(bt, d, 1));
+                        break;
+                    }
+            } catch (Exception e) { System.out.println("headset " + e); }
+            finally { System.out.flush(); System.exit(0); }
+        }).start();
+        android.os.Looper.loop();
+    }
+
     public static void main(String[] a) throws Exception {
         if (a.length >= 2 && (a[0].equals("record") || a[0].equals("take"))) record(a[1], a[0].equals("take"));
         else if (a.length >= 2 && (a[0].equals("run") || a[0].equals("linked"))) {
@@ -504,6 +526,7 @@ public final class Root {
         }
         else if (a.length == 1 && a[0].equals("gboard")) gboard();
         else if (a.length == 1 && a[0].equals("codes")) codes();
+        else if (a.length == 1 && a[0].equals("headset")) headset();
         else if (a.length >= 2 && a[0].equals("play")) play(a[1], a.length > 2 ? Double.parseDouble(a[2]) : 1.0);
         else { System.err.println("usage: Root record <file> | play <name|file> [speed]"); System.exit(2); }
     }

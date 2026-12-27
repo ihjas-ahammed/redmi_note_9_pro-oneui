@@ -28,7 +28,7 @@ public final class WatchKeys extends Service {
     private volatile boolean closed;
     private long lastAction, deadline;
     private final Crown crown = new Crown();
-    private WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 77 (letter); shortcuts are paused while one is on
+    private WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 661 (Spotify); shortcuts are paused while one is on
     private String modeName;
     private boolean testApps;
     private boolean modeOnly; // shortcuts were off when the mode started
@@ -238,6 +238,7 @@ public final class WatchKeys extends Service {
         modeName = name;
         if (name.equals("reply")) mode = new ReplyMode(this, CHANNEL, () -> { if (mode instanceof ReplyMode) endMode(false); });
         else if (name.equals("books")) mode = new BooksMode(this, CHANNEL, crown, () -> { if (mode instanceof BooksMode) endMode(false); });
+        else if (name.equals("spotify")) mode = new SpotifyMode(this, CHANNEL, crown);
         else if (name.equals("letter")) mode = new LetterMode(this, () -> { if (mode instanceof LetterMode) endMode(false); });
         else mode = new ScrollMode(this, CHANNEL, testApps, crown);
     }

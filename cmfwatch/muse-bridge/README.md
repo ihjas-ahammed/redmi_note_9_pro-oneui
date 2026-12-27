@@ -1,6 +1,6 @@
 # Muse Watch
 
-This Android helper handles VOICE_COMMAND from callers with Android's BLUETOOTH_PRIVILEGED permission. Selecting Always affects other headsets too. The phone's ASSISTANT role is separate.
+This Android helper handles VOICE_COMMAND from callers with Android's BLUETOOTH_PRIVILEGED permission. Since 1.6 only the CMF watch can start or end anything: Bluetooth names the headset that asked, and requests from other headsets (earbuds) are dropped. The phone's ASSISTANT role is separate.
 
 Trigger requests normal keyguard dismissal. If Android requires authentication, unlock within 30 seconds. Canceling dismissal stops the request. The helper never stores credentials. After launching Muse (com.facebook.aura), the accessibility service looks for its enabled, visible call button for up to 7.5 seconds. It attempts one click, with no coordinate fallback. The helper requests no network permission. Muse handles microphone audio and network traffic.
 

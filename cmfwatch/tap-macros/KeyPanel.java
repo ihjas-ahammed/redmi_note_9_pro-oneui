@@ -26,6 +26,7 @@ final class KeyPanel {
         all.put("Watch_Scroll_Mode", new String[]{"66", "cursor", "1"});
         all.put("Watch_Reply_Mode", new String[]{"33", "reply", "1"});
         all.put("Watch_Books_Mode", new String[]{"44", "books", "1"});
+        all.put("Watch_Spotify_Mode", new String[]{"661", "spotify", "1"});
         all.put("Watch_Photo", new String[]{"77", "photo", "0"});
         all.put("Watch_Photo_Clear", new String[]{"770", "photo", "clear"});
         for (int n = 1; n <= 9; n++) { // 771 the newest picture, 772 the one before; one more digit zooms in there
