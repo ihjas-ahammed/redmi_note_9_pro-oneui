@@ -22,10 +22,21 @@ final class MusicGuard {
     private boolean on, closed, focused;
 
     private final AudioManager.AudioPlaybackCallback sound = new AudioManager.AudioPlaybackCallback() {
-        @Override public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> all) {
-            boolean now = playing(all), began = now && !on;
+        @Override public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> all) { look.run(); }
+    };
+
+    /**
+     * A player alone is not sound: WhatsApp starts silent ones (clips without audio) while you scroll. So it only counts once music audio
+     * really runs, which is looked at again shortly for as long as such a player is there.
+     */
+    private final Runnable look = new Runnable() {
+        @Override public void run() {
+            main.removeCallbacks(this);
+            boolean player = playing(audio.getActivePlaybackConfigurations()), now = player && audio.isMusicActive();
+            boolean began = now && !on;
             on = now;
             if (began) began();
+            else if (player && !now) main.postDelayed(this, 60);
         }
     };
 
@@ -35,9 +46,8 @@ final class MusicGuard {
         this.card = card;
         this.busy = busy;
         audio = c.getSystemService(AudioManager.class);
-        on = playing(audio.getActivePlaybackConfigurations());
         audio.registerAudioPlaybackCallback(sound, main);
-        if (on) began(); // already playing out loud
+        look.run(); // may be playing out loud already
     }
 
     private static boolean playing(List<AudioPlaybackConfiguration> all) {
