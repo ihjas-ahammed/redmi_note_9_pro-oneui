@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.appvolume" android:versionCode="1" android:versionName="1.0">
+<uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+<!-- Only for adb on this phone itself, 127.0.0.1 -->
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+<application android:label="App Volume" android:icon="@drawable/icon" android:allowBackup="false">
+<service android:name=".PanelService" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="App Volume">
+<intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+<meta-data android:name="android.accessibilityservice" android:resource="@xml/service"/>
+</service>
+</application>
+</manifest>

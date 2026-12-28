@@ -16,6 +16,7 @@ from small partitions, through `fstab` entries added to the boot ramdisk.
 | adb over Wi-Fi / localhost, survives reboot | ✅ | `persist.adb.tcp.port`, adb settings |
 | Bixby, Galaxy Store | ✅ | odm `build.prop` reports SM-S911U / samsung, plus India CSC |
 | Mic lag / TTS broken | ✅ | Disabled the Hi Bixby wake-up model, which crashed the audio HAL in a loop |
+| Volume per app, beside the stock volume panel | ✅ | Own small app, see `app-volume/` |
 | "Internal problem" dialog | ✅ hidden | `hide_error_dialogs` |
 | AOD | ❌ off | Doesn't work well with this vendor |
 | DeX | ❌ | Not possible on this hardware |
@@ -34,6 +35,7 @@ system_ext/   privapp-permissions for org.codeaurora.ims (goes in the "sxperm" c
 recovery/     OrangeFox wifiadb scripts (Wi-Fi + adb in recovery, passwords read from the phone at runtime)
 scripts/      fetch-blobs, build-ims-apk, make-partitions, fill-partitions, patch-boot, phone-settings
 docs/         technical notes (VoLTE investigation)
+app-volume/   App Volume: one slider per app beside the volume panel (see its README)
 ```
 
 ## Partitions used

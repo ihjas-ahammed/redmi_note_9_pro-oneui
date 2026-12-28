@@ -1,0 +1,4 @@
+build/
+key.p12
+key.pass
+*.idsig
