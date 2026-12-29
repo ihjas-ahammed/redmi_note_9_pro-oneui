@@ -54,6 +54,7 @@ final class Guide {
         row(crown, "33", MODE, "Answer notifications", "Works with the phone locked. No internet needed to type.");
         row(crown, "44", MODE, "Read a book", "Your latest books from Play Books, three lines at a time.");
         row(crown, "661", MODE, "Spotify", "Turn to pick a playlist, click plays it on your earbuds, or on the watch without them. Then turning is the volume, click pauses, 2 clicks go back to the lists. Hold exits, the music stays.");
+        row(crown, "11", MODE, "Miles", "Your running task, routine, projects, goals and money. Works with the screen off. Connect it once in the Keys tab.");
         LinearLayout photo = card("Photo on the watch", "Your gallery's pictures as watchface. They always use the same place.");
         row(photo, "77", MODE, "Newest picture", "It appears by itself after a few seconds.");
         row(photo, "771–779", MODE, "Pick one", "771 is the newest, 772 the one before it, and so on.");
@@ -71,6 +72,12 @@ final class Guide {
         move(chats, "Chats", "Search first, then your recent chats");
         move(chats, "Search", "Type, then hold: the matching chats");
         move(chats, "In a chat", "Newest message. Turn back for older, on for the message box and voice message");
+        LinearLayout life = card("Miles in 11", "Turn picks, click does what the card says, 2 clicks or hold go back.");
+        move(life, "Task", "Start it, then each click checks the current step and shows the next. Turn on for a new next step, finish and stop");
+        move(life, "Goals", "Click checks one or counts +1. A time goal opens its task");
+        move(life, "Finance", "Balance first, then spend, income and what is left today, this week and month");
+        move(life, "Amount", "Click adds the digit, hold goes on. Then pick category and account, and click to log it");
+        move(life, "Undo", "Back 1 from the first item: takes your last change back");
         LinearLayout book = card("Books in 44", "Play Books turns its page along with you, so your place is kept.");
         move(book, "Click", "In the list: read it. On a page: the next card");
         move(book, "Turn", "On a page: the next or last card, and over the page ends by itself");

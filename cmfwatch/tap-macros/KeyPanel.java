@@ -1,5 +1,6 @@
 package dev.local.macros;
 
+import ai.meta.miles.api.MilesApi;
 import android.app.AlertDialog;
 import android.content.*;
 import android.content.pm.ResolveInfo;
@@ -12,7 +13,7 @@ import static dev.local.macros.Main.*;
 
 final class KeyPanel {
     private final Main a;
-    private TextView state, recent, test, run, stop;
+    private TextView state, recent, test, run, stop, miles;
     private LinearLayout rows;
     private final Map<String,String> actions = new LinkedHashMap<>();
     private final Map<Integer,TextView> buttons = new LinkedHashMap<>();
@@ -27,6 +28,7 @@ final class KeyPanel {
         all.put("Watch_Reply_Mode", new String[]{"33", "reply", "1"});
         all.put("Watch_Books_Mode", new String[]{"44", "books", "1"});
         all.put("Watch_Spotify_Mode", new String[]{"661", "spotify", "1"});
+        all.put("Watch_Miles_Mode", new String[]{"11", "miles", "1"});
         all.put("Watch_Photo", new String[]{"77", "photo", "0"});
         all.put("Watch_Photo_Clear", new String[]{"770", "photo", "clear"});
         for (int n = 1; n <= 9; n++) { // 771 the newest picture, 772 the one before; one more digit zooms in there
@@ -91,6 +93,12 @@ final class KeyPanel {
         stop.setOnClickListener(v -> { if (WatchKeys.active != null) WatchKeys.active.finish("Stopped"); });
         a.keys.addView(card);
         a.keys.addView(a.caption("Test runs for 2 minutes without actions. Run keeps listening until you stop it, or dial 9 on the watch to turn shortcuts on or off. Actions work while the phone is awake and unlocked. Stop from here or the notification. Reading watch diagnostics uses extra battery."), a.below(12));
+        a.keys.addView(miles = a.button("Connect Miles", SURFACE, TEXT), a.below(16));
+        a.keys.addView(a.caption("For dial code 11: your tasks, goals and money on the watch. Miles asks what to allow."), a.below(5));
+        miles.setOnClickListener(v -> {
+            if (MilesApi.isAvailable(a)) MilesApi.connect(a, 11, MilesApi.READ, MilesApi.WRITE);
+            else Toast.makeText(a, "Install the newest Miles first", Toast.LENGTH_SHORT).show();
+        });
         a.keys.addView(a.label("Mappings", 18, TEXT, true), a.below(22));
         a.keys.addView(a.caption("Tap a row to assign an action. New button codes appear during testing. Avoid sensitive actions."), a.below(5));
         a.keys.addView(rows = a.column(), a.below(4));
@@ -129,6 +137,19 @@ final class KeyPanel {
             default: return String.format(Locale.ROOT, "Key 0x%08X", code);
         }
     }
+
+    /** Whether Miles lets us in. Asks Miles, so not on the main thread. */
+    private void checkMiles() {
+        new Thread(() -> {
+            boolean ok;
+            try { ok = MilesApi.access(a).containsAll(Arrays.asList(MilesApi.READ, MilesApi.WRITE)); }
+            catch (MilesApi.MilesException e) { ok = false; }
+            boolean in = ok;
+            a.ui.post(() -> miles.setText(in ? "Miles connected" : "Connect Miles"));
+        }, "miles").start();
+    }
+
+    void resumed() { checkMiles(); refresh(); }
 
     void refresh() {
         boolean open = WatchKeys.active != null;

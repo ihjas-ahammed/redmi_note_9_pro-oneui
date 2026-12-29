@@ -9,8 +9,8 @@ rm -f build/res.zip; aapt2 compile --dir res -o build/res.zip
 aapt2 link -I ../hotspot-bridge/android.jar --manifest "$manifest" -o build/app.apk build/res.zip
 mkdir -p build/dev/local/{macros,watchrecorder}
 find build/dev/local/{macros,watchrecorder} -name "*.class" -delete
-javac --release 11 -cp ../hotspot-bridge/android.jar -d build *.java ../watch-recorder/{LocalLink,Mute}.java
-d8 --lib ../hotspot-bridge/android.jar --min-api 36 --output build build/dev/local/{macros,watchrecorder}/*.class
+javac --release 11 -cp ../hotspot-bridge/android.jar -d build *.java miles-api/*.java ../watch-recorder/{LocalLink,Mute}.java
+d8 --lib ../hotspot-bridge/android.jar --min-api 36 --output build build/dev/local/{macros,watchrecorder}/*.class build/ai/meta/miles/api/*.class
 # The loader for WatchLink. It needs no NDK: only jni.h, which wants a stdio.h of some kind.
 jni=$(dirname "$(find "$(dirname "$(dirname "$(realpath "$(command -v javac)")")")" -name jni.h | head -1)")
 mkdir -p build/inc build/lib/arm64-v8a

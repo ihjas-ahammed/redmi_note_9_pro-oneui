@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="67" android:versionName="7.5.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="68" android:versionName="7.6">
  <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
@@ -23,6 +23,7 @@
   <package android:name="com.whatsapp"/>
  </queries>
  <queries><package android:name="com.spotify.music"/></queries>
+ <queries><package android:name="ai.meta.miles"/></queries>
     <application android:extractNativeLibs="true" android:label="Tap Macros" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
   <activity android:name=".Main" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
    <intent-filter>

@@ -716,7 +716,7 @@ public class Main extends Activity {
         super.onPause();
     }
 
-    @Override protected void onResume() { super.onResume(); WatchKeys.listener = keyPanel::refresh; keyPanel.refresh(); refresh(); maybeNotify(getIntent()); getIntent().removeExtra("notify"); }
+    @Override protected void onResume() { super.onResume(); WatchKeys.listener = keyPanel::refresh; keyPanel.resumed(); refresh(); maybeNotify(getIntent()); getIntent().removeExtra("notify"); }
 
     static String meta(File f) {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))) {

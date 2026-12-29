@@ -203,7 +203,7 @@ Read from the disassembled `app.bin` with [tools/firmware/appdis.py](tools/firmw
 
 User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in step with any change.
 
-- `WatchKeys` holds one `WatchMode`: `ScrollMode` (66, screen reading in `ScreenCursor`, WhatsApp layout in `WhatsApp`), `ReplyMode` (33), `BooksMode` (44, `BookPage` reads Play Books) or `LetterMode` (no code now, [below](#letter-dial-no-code-now-27-dec-2026)). A mode is a `.meta` with `number` and `cursor`, `reply`, `books` or `letter` = 1. Root helpers talk over `HelperLink`. Only one UiAutomation can exist at a time.
+- `WatchKeys` holds one `WatchMode`: `ScrollMode` (66, screen reading in `ScreenCursor`, WhatsApp layout in `WhatsApp`), `ReplyMode` (33), `BooksMode` (44, `BookPage` reads Play Books), `MilesMode` (11) or `LetterMode` (no code now, [below](#letter-dial-no-code-now-27-dec-2026)). A mode is a `.meta` with `number` and `cursor`, `reply`, `books` or `letter` = 1. Root helpers talk over `HelperLink`. Only one UiAutomation can exist at a time.
 - **Crown codes:** press 0x20000001, click release 0x04000001, long press 0x10000001 (about 0.5 s), hold 0x00200001 (2 s), long release 0x02000001, turn 30 / 31. In a quick series the second release comes late and the third is often lost, so clicks 2 and 3 count on press (`Crown`). One flick of the crown can send two turns 0.25 s apart.
 - **What the user wants:** hold = back or exit, hold again within 5 s = back on without dialling, double click = Back or delete, triple = cancel typing. Exiting 66 always goes Home. Letters likeliest first (never A-Z), then numbers, then symbols, space one turn back.
 - **While a mode is on** (`Panel`, root): touch is blocked (EVIOCGRAB on `fts_ts`), auto-rotate is off, and a screen that was off stays black. The power button or a ringing call ends the mode and gives everything back. Never remove that failsafe. Code 9 does not block touch; the user was asked and hasn't answered.
@@ -253,6 +253,17 @@ Turn picks a playlist, click plays it on the earbuds, or on the watch without th
 - **The list:** Spotify refuses its media browser to us. Its file `files/datastore/list-last-visited-store.pb` holds the links of the playlists opened last (27 at the time) with a time each (`Playlists.order`). Names come from the public `open.spotify.com/oembed` and stay in the app's `playlists` preferences, as do lists that leave the file. Private lists have no public name: six were filled in by hand from the user's own Spotify on 27 Dec, a new private one will be missing until then.
 - **Starting a list:** Spotify silently ignores `playFromUri`, `playFromMediaId` and `playFromSearch` from us; plain play and pause work, also in call mode. Pretending to be an app it trusts was blocked by auto mode on 27 Dec: don't. `PlaylistOpener` opens the list's own link and taps its big button (`Play playlist`, `Shuffle play playlist` with shuffle on), about 5 s, then the app you were in comes back. With the screen off `Screen` does it in black, which needs the lock widget on OFF.
 - **Checked with earbuds:** list, start, pause, going on, leaving. **Open:** screen off, volume by crown, and all of it on the watch's speaker.
+
+## Miles mode: dial 11 (Tap Macros 7.6, 29 Dec 2026)
+
+The user asked for routine, projects, goals and finance on the watch, with tasks worked like Miles' floating button. **Built, not on the phone yet** (it was offline).
+
+- `MilesMenu` holds every screen and no Android, so `tests/MilesMenuTest` runs all of it against a made-up Miles. `MilesMode` shows the cards and runs the commands one after another. `Amount` types money. Neither the phone's screen nor touch is used.
+- **API:** `miles-api/MilesApi.java` is copied unchanged from the Miles repo (`api/client/`), where `cli/lib/src/commands/` gives the exact answers. Access is `read` and `write`, asked by **Connect Miles** under Keys, and belongs to our signing key.
+- **Tasks:** no pause, as in the floating button. A click checks the step that is shown, by its id. The first open step, deepest first, counts as current; the API does not tell a task's depth limit, so with one set the watch can show a deeper step than the floating button. "Add next step" is `steps next`, which also checks the current one.
+- **Clicks** in lists wait about 0.4 s for a double click, so going back never starts or logs anything. While Miles writes, the crown is ignored. If no answer comes to a change, the card says to look first, so an expense is not logged twice.
+- **Undo** is the last row (one turn back from the first) after any change made in this session of 11.
+- **To check on the phone:** connecting, how long the first answer takes, the screen off, and the look of the cards.
 
 ## Assistant button: only from the watch (since Muse Watch 1.7, 27 Dec 2026)
 
