@@ -82,6 +82,8 @@ Nothing X and Gadgetbridge are disabled on the phone. Only one app can talk to t
   - `PastelStack.bin` (456 KB) was built and pushed to the phone's Download, along with `PastelStack_preview.png` (3 states + AOD). **No install result reported yet.**
   - `aod_preview.py HHMM out.png [date]` renders the AOD look: outline digits and a dim date, about 5% of pixels lit. **Preview only.**
 
+**Installing:** `adb install --no-incremental -r`; with the `.idsig` beside the APK, adb otherwise installs incrementally.
+
 ## Phone soft reboots (2026-12-13)
 
 The last two watchdog restarts followed failures to start Chrome's native-only renderer. The kernel stayed up. On Chrome 158.0.8127.107, the root-owned `/data/local/chrome-command-line` (0644) now contains `_ --javaless-renderers=disable`. No kernel flash was needed. With a page open, check `adb shell 'ps -A | grep com.android.chrome:sandboxed'` for `SandboxedProcessService0`. All ten local JavaScript tests passed across three launches. Long-term stability and persistence after a full reboot remain unverified. See README for logs and rollback.
@@ -238,6 +240,7 @@ The user's codes: `77` or `771` the newest gallery picture, `772` to `779` the o
 - **One press of Assistant is needed; without it the watch refuses.** 12 of 13 tries from the phone closed after about 0.55 s, by the watch (`HCI_ERR_PEER_USER`). One stayed open for 3 s until the test closed it; why is unknown, don't build on it. In the firmware the phone's `+BVRA: 1` sets the assistant state but not the permission for sound (`0x1015df88`); only the watch's own request does (`0x1015dfa2`). Without permission it asks for the call list and hangs up. Android's virtual call (number 10000000) is rejected as VoIP. Order, call mode, waiting and a lit screen made no difference. **Dead end, don't retry from the phone side.** Untested idea: another number for the virtual call in the patched Bluetooth app; needs a restart, and the watch would show a call.
 - **How it works:** `Speaker` sets `watch_mic_mode` to 1 while a mode (66, 661) runs, so the press opens the link in Muse Watch. When something needs it, `need()` posts "Press Assistant" and then **no card at all, and the crown is ignored, until the link is open** (user's rule: notifications threw him out of the watch's menus). Then "Watch sound ON". After a minute without a press it gives up.
 - `MusicGuard` (66): what starts to play is paused at once and later goes on from where it began (`MusicBridge.hold`; players without a media session through audio focus). Not pressed: it stays paused. Another app's recording is paused the same way, if it has a pause button.
+  - **7.5.1 (28 Dec):** 66 asked for the Assistant button while scrolling WhatsApp with no sound. WhatsApp starts a `MediaPlayer` that never gets a format or a device, and it counted as playing. A player now counts only when `isMusicActive()` is true. Installed; the user has not confirmed it.
 - After the mode the link stays only while music plays or something records (6 s grace, `needed()`). When it closes with music playing and no earbuds, the music is paused, so the phone never plays out loud.
 - **Incoming calls:** the firmware keeps a call back while its assistant is on ("hfp incoming break siri") and shows it when that ends (`0x1015d400`, `0x1015d488`). The Bluetooth app ends voice recognition when the call state changes, and Muse Watch closes the link as soon as the phone rings. Players pause for the call; afterwards `quietPhone()` stops them from going on out loud. 66 ends when it rings, and a voice message being recorded is thrown away. 661 stays on but leaves the crown alone. **Read from code, not tried with a real call.**
 - **The press works, and Spotify played while the watch link was open** (user's test, 27 Dec, 23:23, no earbuds, 661): once for 20 s. He has not said yet how it sounded.
@@ -256,14 +259,14 @@ Turn picks a playlist, click plays it on the earbuds, or on the watch without th
 
 ## Miles mode: dial 11 (Tap Macros 7.6, 29 Dec 2026)
 
-The user asked for routine, projects, goals and finance on the watch, with tasks worked like Miles' floating button. **Built, not on the phone yet** (it was offline).
+The user asked for routine, projects, goals and finance on the watch, with tasks worked like Miles' floating button. **Installed on 29 Dec and connected in Miles** (read and write). Calls before connecting fail with `no access`; after it none was logged as failed. **The user has not said how it works in use.** Code 11 was registered by writing `Watch_Miles_Mode.meta` as root and running `Root codes`, without opening the app.
 
 - `MilesMenu` holds every screen and no Android, so `tests/MilesMenuTest` runs all of it against a made-up Miles. `MilesMode` shows the cards and runs the commands one after another. `Amount` types money. Neither the phone's screen nor touch is used.
 - **API:** `miles-api/MilesApi.java` is copied unchanged from the Miles repo (`api/client/`), where `cli/lib/src/commands/` gives the exact answers. Access is `read` and `write`, asked by **Connect Miles** under Keys, and belongs to our signing key.
 - **Tasks:** no pause, as in the floating button. A click checks the step that is shown, by its id. The first open step, deepest first, counts as current; the API does not tell a task's depth limit, so with one set the watch can show a deeper step than the floating button. "Add next step" is `steps next`, which also checks the current one.
 - **Clicks** in lists wait about 0.4 s for a double click, so going back never starts or logs anything. While Miles writes, the crown is ignored. If no answer comes to a change, the card says to look first, so an expense is not logged twice.
 - **Undo** is the last row (one turn back from the first) after any change made in this session of 11.
-- **To check on the phone:** connecting, how long the first answer takes, the screen off, and the look of the cards.
+- **To check with the user:** how long the first answer takes, use with the screen off, and the look of the cards. The cards are silent notifications, so balances show in the phone's shade; hiding them there was offered, not decided.
 
 ## Assistant button: only from the watch (since Muse Watch 1.7, 27 Dec 2026)
 
