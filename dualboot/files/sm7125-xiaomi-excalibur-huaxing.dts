@@ -26,3 +26,17 @@
 	record-size = <0x200000>;
 	console-size = <0x200000>;
 };
+
+/* The bootloader's logo is still on screen: print there until the display driver takes over. */
+/ {
+	chosen {
+		framebuffer@9c000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x9c000000 0x0 (1080 * 2400 * 4)>;
+			width = <1080>;
+			height = <2400>;
+			stride = <(1080 * 4)>;
+			format = "a8r8g8b8";
+		};
+	};
+};

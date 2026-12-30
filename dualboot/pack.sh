@@ -1,5 +1,5 @@
 #!/bin/bash
-# pack.sh BUILD: BUILD has linux/ (compiled), img/ (after setup-root.sh) and bb/busybox.static. Makes recovery.img and root.sqfs.
+# pack.sh BUILD [recovery]: "recovery" leaves root.sqfs as it is. BUILD has linux/ (compiled), img/ (after setup-root.sh) and bb/busybox.static. Makes recovery.img and root.sqfs.
 set -e
 B=$(cd "$1" && pwd); F=$(cd "$(dirname "$0")" && pwd)/files; A=$B/linux/arch/arm64/boot; W=$B/pack
 FW=$B/img/usr/lib/firmware
@@ -31,11 +31,14 @@ P
 cp "$A/dts/qcom/sm7125-xiaomi-excalibur-huaxing.dtb" "$W/board.dtb"
 fdtoverlay -i "$W/board.dtb" -o "$W/merged.dtb" "$W/overlay.dtbo"
 
-mkbootimg --header_version 2 --pagesize 4096 --base 0 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --tags_offset 0x100 --dtb_offset 0x1f00000 \
-  --os_version 11.0.0 --os_patch_level 2099-12 \
+mkdir -p "$W/py/gki"; echo "def generate_gki_certificate(*a, **k): raise NotImplementedError" > "$W/py/gki/generate_gki_certificate.py" # Ubuntu's package forgot it
+PYTHONPATH=$W/py mkbootimg --header_version 2 --pagesize 4096 --base 0 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --tags_offset 0x100 --dtb_offset 0x1f00000 \
+  --os_version 99.87.36 --os_patch_level 2099-12 \
   --kernel "$A/Image.gz" --ramdisk "$W/ramdisk.gz" --dtb "$W/board.dtb" --recovery_dtbo "$W/dtbo.img" \
   --cmdline "console=tty0 loglevel=5 panic=15 consoleblank=0 clk_ignore_unused pd_ignore_unused" -o "$B/recovery.img"
 [ "$(stat -c %s "$B/recovery.img")" -le 134217728 ] || { echo "recovery.img is over 128 MB"; exit 1; }
+
+[ "$2" = recovery ] && exit 0
 
 rm -f "$B/root.sqfs"
 mksquashfs "$B/img" "$B/root.sqfs" -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -no-progress -e dev/* proc/* sys/* var/cache/apk/*

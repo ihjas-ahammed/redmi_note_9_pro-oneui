@@ -1,0 +1,28 @@
+# Cheip OS beside One UI
+
+A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
+
+- `recovery` holds Cheip's kernel and startup program (15 MB). `boot`, `dtbo`, `super` and `userdata` are not touched.
+- `/data/cheip/root.sqfs` (328 MB) and `root.sha256` hold the system. It is copied to RAM at start, so changes are lost on restart.
+- Internal storage is locked read-only before anything else, and `userdata` is only mounted `ro,norecovery`. **There is no backup: never make this
+  writable without the user's explicit OK.**
+
+**Start:** power off, then Volume Up + Power. Don't use `reboot recovery`: it leaves a request behind that starts Cheip again. A normal restart opens One UI.
+
+**If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI:
+`/sys/fs/pstore/pmsg-ramoops-0`.
+
+**Back to OrangeFox:** write its saved image to `/dev/block/by-name/recovery` from One UI as root.
+
+**Login:** `ssh cheip@172.16.42.1` over USB, with the password given to `setup-root.sh`. It is only in the image, not here.
+
+## Build
+
+1. Kernel: `sm7125-mainline/linux` tag `sm7125-6.14.7-r2`, postmarketOS's config plus `kernel.config`, `files/*.dts` in `arch/arm64/boot/dts/qcom/`
+   (add its dtb to the Makefile), `DTC_FLAGS=-@`.
+2. Packages: an arm64 root made with `apk.static` from postmarketOS, Alpine edge and Cheip's `ota/test` repositories, with `/dev` and `/proc` mounted.
+3. `CHEIP_PASSWORD=... setup-root.sh img`, copy in the kernel modules, then `pack.sh BUILD`.
+4. `test-vm.sh BUILD` starts it in QEMU and checks that the made-up phone disk did not change by one byte.
+
+Left out for size: Android apps, browser, Telegram calls, video downloader. Taken out because they could harm this phone: Cheip's partition resizing,
+its boot file repair, and the developer's SSH key. Calls and mobile data are off for now.

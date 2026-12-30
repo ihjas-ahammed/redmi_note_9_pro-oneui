@@ -4,8 +4,27 @@ set -e
 R=$1; F=$(cd "$(dirname "$0")" && pwd)/files
 in_root() { chroot "$R" /usr/bin/env PATH=/usr/bin:/usr/sbin:/bin:/sbin "$@"; }
 
+# postmarketOS packages expect one /usr for everything, Alpine's do not. A real program wins over busybox's link to itself.
+merge() { # merge FROM TO: moves FROM into TO and leaves a link
+  [ -L "$R/$1" ] && return 0
+  local f n
+  for f in "$R/$1"/* "$R/$1"/.[!.]*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    n=$R/$2/${f##*/}
+    if [ -d "$f" ] && [ ! -L "$f" ] && [ -d "$n" ]; then cp -a "$f/." "$n/"
+    elif [ -e "$n" ] || [ -L "$n" ]; then case $(readlink "$f") in *busybox) ;; *) cp -a --remove-destination "$f" "$n" ;; esac
+    else cp -a "$f" "$n"; fi
+  done
+  rm -r "${R:?}/$1"; ln -s "$3" "$R/$1"
+}
+merge usr/sbin usr/bin bin
+merge bin usr/bin usr/bin
+merge sbin usr/bin usr/bin
+merge lib usr/lib usr/lib
+mkdir -p "$R/usr/lib/modules"
+
 # not wanted: resizing the disk, the developer's login key, Lumia helpers, Telegram calls and the video downloader
-rm -f "$R"/usr/bin/{growpart,resize2fs,deno,node} "$R"/usr/sbin/{growpart,resize2fs} "$R"/usr/share/cheip/claude-dev.pub
+rm -f "$R"/usr/bin/{growpart,resize2fs,deno,node} "$R"/usr/share/cheip/claude-dev.pub
 rm -rf "$R"/usr/libexec/cheip-calls* "$R"/usr/lib/python3*/site-packages/yt_dlp* "$R"/usr/bin/yt-dlp
 for f in growpart resize2fs; do printf '#!/bin/sh\nexit 1\n' > "$R/usr/bin/$f"; chmod 755 "$R/usr/bin/$f"; done
 mkdir -p "$R/var/lib/cheip"; touch "$R/var/lib/cheip/grown"
@@ -18,9 +37,11 @@ for s in fsck root; do printf '#!/sbin/openrc-run\nstart() { return 0; }\n' > "$
 in_root id cheip >/dev/null 2>&1 || in_root adduser -D -u 10000 -s /bin/sh cheip
 in_root addgroup cheip wheel
 echo "cheip:${CHEIP_PASSWORD:?}" | in_root chpasswd
-echo "permit persist :wheel" > "$R/etc/doas.d/wheel.conf"; chmod 600 "$R/etc/doas.d/wheel.conf"
 echo miatoll > "$R/etc/hostname"
 sed -i 's/^tty\([0-9]\)::/#tty\1::/; s/^ttyS0::/#&/' "$R/etc/inittab"
+
+# no calls or data yet: nothing should talk to the modem on its own
+rm -f "$R/usr/share/dbus-1/system-services/org.freedesktop.ModemManager1.service"
 
 # modem: Wi-Fi needs it running. -r keeps its calibration partitions unwritten, and they are locked too
 echo 'rmtfs_avoid_writing="true"' > "$R/etc/conf.d/rmtfs"
