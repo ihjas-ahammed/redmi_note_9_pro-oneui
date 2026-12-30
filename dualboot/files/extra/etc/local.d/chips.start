@@ -1,30 +1,30 @@
 #!/bin/sh
-# Once the interface had 3 minutes, switches on the phone's other chips one at a time. Each is named in the kernel log first,
-# which One UI can read after a crash: the last name is the one that froze the phone.
+# Switches on the phone's other chips once the interface runs, Wi-Fi first. Each is named in the kernel log before, which One UI
+# can read after a crash: the last name is the one that froze the phone.
 say() { echo "<3>chips: $*" > /dev/kmsg; }
 log() { sed 's/^/<4>chips| /' | cut -c1-300 | while read -r l; do echo "$l" > /dev/kmsg; done; }
-try() { n=$1; shift; say "trying $n"; "$@" 2>&1 | log; sleep 10; say "$n ok"; }
+try() { n=$1; shift; say "trying $n"; "$@" 2>&1 | log; sleep 1; say "$n ok"; }
 usb() { touch /run/usb-ok; rc-service cheip-usb start; }
-slow() { "$@"; sleep 15; } # the freezes came about 10 s after the start
 storage() { for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo auto > $f; done; }
-modem() { touch /run/modem-ok; rc-service rmtfs start; sleep 15; }
+modem() { touch /run/modem-ok; rc-service rmtfs start; i=0; while grep -L running /sys/class/remoteproc/remoteproc0/state 2>/dev/null | grep -q . && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done; }
 (
-  sleep 20
-  say "status"; tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; ls /dev/dri | log; free -m | log
-  for i in 1 2 3 4 5; do
-    say "speed $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq | tr "\n" " ") gpu $(cat /sys/class/devfreq/*gpu*/cur_freq 2>/dev/null) touches $(grep ft8756 /proc/interrupts | tr -s " ")"
-    sleep 32
-  done
-  try storage-sleep slow storage
-  try usb usb
+  sleep 2
+  try data-link modprobe ipa
   try sound-chip modprobe qcom_q6v5_pas
+  try modem modem
+  try wifi modprobe ath10k_snoc
   try sound modprobe -a snd_soc_lpass_va_macro snd_soc_lpass_rx_macro snd_soc_lpass_tx_macro snd_soc_sm8250
   try bluetooth modprobe hci_uart
+  try usb usb
   try memory-speed modprobe icc_bwmon
   try video modprobe venus_core
   try camera modprobe qcom_camss
-  try data-link modprobe ipa
-  try modem modem
-  try wifi modprobe ath10k_snoc
-  say "all done"; ip -br link | log; cat /sys/class/remoteproc/*/state | log
+  try storage-sleep storage
+  say "all done"
+  tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; cat /sys/class/remoteproc/*/state | log; free -m | log
+  for i in 1 2 3 4 5 6 7 8 9; do
+    say "speed $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq | tr "\n" " ") gpu $(cat /sys/class/devfreq/*gpu*/cur_freq 2>/dev/null) touches $(grep ft8756 /proc/interrupts | tr -s " ")"
+    say "wifi: $(nmcli -t -f TYPE,STATE device | tr "\n" " ") $(nmcli -t -f BSSID device wifi list --rescan no | wc -l) seen, $(nmcli -t -f TYPE connection show | grep -c wireless) saved, internet: $(nmcli -t networking connectivity)"
+    sleep 20
+  done
 ) &

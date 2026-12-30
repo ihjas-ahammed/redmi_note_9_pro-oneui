@@ -7,6 +7,7 @@ set -e
 B=$(cd "$1" && pwd); T=${2:-150}; V=$B/vm/${TRY:-power}; P=$B/linux/arch/arm64/boot
 rm -rf "$V"; mkdir -p "$V/files/cheip" "$V/files/media"
 cp "$B/root.sqfs" "$B/root.sha256" "$V/files/cheip/"; echo "do not touch" > "$V/files/media/photo"
+mkdir "$V/files/cheip/wifi"; printf '[connection]\nid=Made up\ntype=wifi\n\n[wifi]\nmode=infrastructure\nssid=Made up\n\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=not-a-real-one\n' > "$V/files/cheip/wifi/1.nmconnection"
 [ -z "$DAMAGE" ] || printf x | dd of="$V/files/cheip/root.sqfs" bs=1 seek=5000000 conv=notrunc 2>/dev/null
 
 truncate -s 0 "$V/data.img" "$V/disk.img"; truncate -s 3G "$V/data.img"; truncate -s 3200M "$V/disk.img"
@@ -30,7 +31,7 @@ cat > "$V/x/extra/etc/local.d/vm.start" <<'X'
   echo "=== guard"; dmesg | grep guard:; echo "=== memory"; free -m; echo "=== disks"; for d in /dev/vd*; do echo "$d ro=$(blockdev --getro $d)"; done; dmesg | tail -n 15; sleep 45; echo "=== chips"; dmesg | grep "chips[:|]"; echo "=== calls $(dmesg | grep -c "calling .*init")"; sysctl kernel.panic; echo "=== end" ) > /dev/ttyAMA0 2>&1 &
 X
 sed -i "s/@TRY@/$TRY/" "$V/x/extra/etc/local.d/vm.start"; chmod 755 "$V/x/extra/etc/local.d/vm.start"
-sed 's/sleep 32/sleep 2/; s/sleep 1[05]/sleep 2/g' "$(dirname "$0")/files/extra/etc/local.d/chips.start" > "$V/x/extra/etc/local.d/chips.start"; chmod 755 "$V/x/extra/etc/local.d/chips.start"
+sed 's/sleep 20/sleep 4/' "$(dirname "$0")/files/extra/etc/local.d/chips.start" > "$V/x/extra/etc/local.d/chips.start"; chmod 755 "$V/x/extra/etc/local.d/chips.start"
 (cd "$V/x" && find . -mindepth 1 | cpio -o -H newc -R 0:0 --quiet | gzip) >> "$V/boot/ramdisk"
 
 # One UI cut off by a hard restart: its last saved files are only in f2fs's journal. Cheip must still start, without touching them.

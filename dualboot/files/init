@@ -38,7 +38,9 @@ done
 sleep 1; lock
 [ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
 say "storage locked, loading"
-insmod /extra/usr/lib/cheip/ft8756.ko & # touch, ready before the interface starts
+# touch, ready before the interface starts. It says so on the screen, so nobody has to wait to find out
+touch_state() { dmesg | grep -q "ft8756.*touch works" && say "$(printf '\033[1;42m TOUCH WORKS \033[0m')" || { say "$(printf '\033[1;41m NO TOUCH: hold Power 5 seconds to go back \033[0m')"; false; }; }
+( insmod /extra/usr/lib/cheip/ft8756.ko; sleep 1; touch_state || { sleep 2; touch_state; } ) &
 echo "<4>cpu speed: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr "\n" " ") sleep: $(cat /sys/devices/system/cpu/cpuidle/current_driver)" > /dev/kmsg
 grep -E "System RAM|reserved" /proc/iomem | while read -r l; do echo "<4>ram: $l" > /dev/kmsg; done
 mount -t debugfs none /sys/kernel/debug; cut -c1-150 /sys/kernel/debug/devices_deferred | while read -r l; do echo "<4>waiting: $l" > /dev/kmsg; done
@@ -50,6 +52,7 @@ mount -t f2fs -o ro,norecovery $data /data || fail "userdata did not mount"
 mount -t tmpfs -o size=75% none /ram
 cp /data/cheip/root.sqfs /ram/root.sqfs || fail "copy failed"
 want=$(cut -d' ' -f1 /data/cheip/root.sha256); got=$(sha256sum /ram/root.sqfs | cut -d' ' -f1)
+mkdir /wifi; cp /data/cheip/wifi/* /wifi/ 2>/dev/null # the networks saved in One UI, see wifi-copy.sh
 umount /data || fail "userdata is still in use"
 for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo on > $f; done # no power saving yet, see chips.start
 [ "$want" = "$got" ] || fail "the image is damaged"
@@ -57,7 +60,9 @@ for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo on
 mkdir -p /ram/up /ram/work
 mount -t squashfs -o ro,loop /ram/root.sqfs /lower && mount -t overlay -o lowerdir=/lower,upperdir=/ram/up,workdir=/ram/work none /new || fail "root did not mount"
 cp -a /extra/. /new/ # what we are trying out, without copying a new root.sqfs to the phone
+w=/new/etc/NetworkManager/system-connections; mkdir -p $w; cp /wifi/* $w/ 2>/dev/null; chown -R 0:0 $w; chmod 700 $w; chmod 600 $w/* 2>/dev/null
 say "starting Cheip OS"
+touch_state
 mount --move /dev /new/dev; mount --move /proc /new/proc; mount --move /sys /new/sys
 exec switch_root /new /sbin/init
 fail "no /sbin/init"

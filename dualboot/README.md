@@ -18,21 +18,23 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next
 restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything), `pmsg-ramoops-0` always (warnings).
 
-**Now testing** (seven real starts on 2026-12-30. The last two reached Cheip's welcome screen and ran until holding Power for 5 s restarted the phone)
-- Before that, about 10-12 s after the start a CPU core died without a word, then others followed. Most likely the touch driver: after each failed
-  try it freed memory the wrong way, and the freeze came at the third try. With that fixed, over ten failed tries in 117 s did no harm.
-- Touch did not work: the chip answered once, then only noise, so its firmware never loaded. One UI's log shows how its driver does it, and its steps
-  (read from OrangeFox's kernel) are now in `files/touch-fixes.patch`: 0x55 alone, 8 ms after the reset, repeated until it answers. It loads from
-  `init`, before the interface. Not seen working on the phone yet. The log says `loader started: reset N, wait N ms, message N` when it does.
+**Now testing** (eight real starts on 2026-12-30. The last ran 339 s until holding Power: every chip started, the GPU draws, a USB mouse works)
+- The early freezes most likely came from the touch driver: after each failed try it freed memory the wrong way. None since that was fixed.
+- Touch: with the vendor's start-up steps (read from OrangeFox's kernel) its loader now starts every time. The upload was then refused over a
+  checksum: the driver compared 32752 bytes, but the chip's answer fits the first 32766, the size the vendor uses. `files/touch-fixes.patch` now does
+  the same, tries again after 0.3 s, and loads the firmware again whenever the screen restarts (one chip). Not seen working on the phone yet.
+- `init` loads touch about 3 s after the start and shows a green or red bar: TOUCH WORKS or NO TOUCH.
+- Wi-Fi: its chip starts, not seen connected yet. `wifi-copy.sh` runs on the phone and copies One UI's saved networks to `/data/cheip/wifi` (not
+  encrypted, only root reads it); `init` gives them to NetworkManager. Run it again after adding a network in One UI.
 - Flashing during animations: fixed. With the CPU drawing, Cheip drew straight into the picture on screen. `SLINT_DRM_FLIP=1` in `shell.env` makes
   it draw on a hidden picture and swap.
 - Too bright: the panel driver left out the vendor's setup and used the outdoor level. `files/panel-setup.patch` and the dts set both like One UI.
-- The GPU is on, not seen on the phone yet. After two crashes in a row Cheip draws with the CPU by itself; the file `/var/lib/cheip/gpu-ui-off`
+- The GPU is on (up to 750 MHz). After two crashes in a row Cheip draws with the CPU by itself; the file `/var/lib/cheip/gpu-ui-off`
   (in `files/extra`) forces that. `files/screen-without-gpu.patch` keeps the screen if the GPU does not start.
   Only a crash switches to the CPU, not a hang. `test-vm.sh` has no such GPU: it shows that the switch works, not that the GPU does.
 - The camera buses are off in the dts: they only timed out, ten times a second.
-- `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 3 minutes and
-  writes each name to the log first, after storage power saving and the USB link. CPU sleep is off (`cpuidle.off=1`).
+- `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one once the interface runs,
+  Wi-Fi first, and writes each name to the log before. CPU sleep is off (`cpuidle.off=1`).
 - `files/cores.c` finds a CPU core that stops and crashes the kernel at once, so the log has the last things each core did.
 - plymouthd turns the kernel log off, so silence in an older log means nothing. `guard` turns it on again.
 - "userdata did not mount": One UI had been cut off while starting, so its last files were only in f2fs's journal, and the kernel crashed on
