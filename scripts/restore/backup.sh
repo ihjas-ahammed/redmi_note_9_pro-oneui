@@ -4,8 +4,8 @@
 set -e
 umask 077
 S=${1:-/data/local/tmp/restore-stage}; H=$(dirname "$0"); Z=${2:-/sdcard/miatoll-restore.zip}
-T=/data/data/com.termux/files/usr
-[ -x $T/bin/zip ] || { echo "No zip: in Termux run pkg install zip unzip"; exit 1; }
+T=/data/data/com.termux/files/usr; ZIP=${ZIP:-$T/bin/zip}
+[ -x $ZIP ] || { echo "No zip: in Termux run pkg install zip unzip"; exit 1; }
 rm -rf $S; mkdir -p $S/partitions $S/apps $S/own/apk $S/own/data $S/own/tmp $S/own/adb
 cp $H/restore.sh $H/RESTORE.md $S/
 [ -f $H/repo.tar.gz ] && cp $H/repo.tar.gz $S/
@@ -32,6 +32,14 @@ done
 cp -a /data/local/tmp/*-key* $S/own/tmp/
 cp -a /data/adb/cmf-* /data/adb/backup-* $S/own/adb/ 2>/dev/null || true
 
+# the Google logins: account databases, Play services, the keys they use and this phone's per-app IDs.
+# Only good on this phone; whoever holds these files may be able to use the accounts.
+cd /data
+tar -czf $S/own/accounts.tar.gz $(ls -d system_ce/0/accounts_ce.db* system_de/0/accounts_de.db* system/sync/accounts.xml \
+  system/users/0/settings_ssaid.xml misc/keystore data/com.google.android.gms data/com.google.android.gsf \
+  user_de/0/com.google.android.gms user_de/0/com.google.android.gsf 2>/dev/null) --exclude='*/cache' --exclude='*/code_cache'
+cd /
+
 # partitions, as they are now
 for p in boot recovery dtbo vbmeta vbmeta_system cust misc persist modemst1 modemst2 fsg; do
   dd if=/dev/block/by-name/$p of=$S/partitions/$p.img bs=1048576 2>/dev/null
@@ -42,7 +50,7 @@ cd $S; find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS
 echo "staged: $(du -sh . | cut -f1)"
 
 rm -f $Z
-LD_LIBRARY_PATH=$T/lib $T/bin/zip -qr $Z .
-LD_LIBRARY_PATH=$T/lib PATH=$T/bin:$PATH $T/bin/zip -T $Z # reads every file back
+LD_LIBRARY_PATH=$T/lib $ZIP -qr $Z .
+LD_LIBRARY_PATH=$T/lib PATH=$T/bin:$PATH $ZIP -T $Z # reads every file back
 cd /; rm -rf $S
 ls -l $Z

@@ -10,12 +10,13 @@ Unzip on the phone (`unzip miatoll-restore.zip -d /data/local/tmp/restore`), the
 | Kernel and boot fixes | `sh restore.sh flash boot` | phone or recovery |
 | OrangeFox | `sh restore.sh flash recovery` | phone or recovery |
 | Camera, VoLTE, tweak partitions | `sh restore.sh extras` | OrangeFox only |
+| Google logins (restarts the phone) | `sh restore.sh accounts` | booted phone |
 | Our apps, their data, keys | `sh restore.sh own` | booted phone |
 | ROM settings, disabled apps | `sh restore.sh settings` | booted phone |
 
 From a PC with fastboot: `fastboot flash boot partitions/boot.img`, the same for `recovery`.
 
-- **Accounts:** sign in again with those in `apps/google-accounts.txt`. Logins cannot be saved.
+- **Accounts:** `accounts` puts the saved logins back. Same phone and same ROM only, and **never tested**: if Google asks you to sign in again, the addresses are in `apps/google-accounts.txt`.
 - **Apps:** open `apps/apps.html` and tap each link. `apps/apps.txt` is the plain list.
 - **Settings:** `apps/settings-*.txt` are for looking things up, not applied in bulk.
 - **The ROM itself is not here.** Flash the One UI port first, then use this.
