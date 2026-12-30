@@ -28,7 +28,7 @@ cat > "$V/x/extra/etc/local.d/vm.start" <<'X'
   echo "=== guard"; dmesg | grep guard:; echo "=== memory"; free -m; echo "=== disks"; for d in /dev/vd*; do echo "$d ro=$(blockdev --getro $d)"; done; dmesg | tail -n 15; sleep 45; echo "=== chips"; dmesg | grep "chips[:|]"; echo "=== calls $(dmesg | grep -c "calling .*init")"; sysctl kernel.panic; echo "=== end" ) > /dev/ttyAMA0 2>&1 &
 X
 sed -i "s/@TRY@/$TRY/" "$V/x/extra/etc/local.d/vm.start"; chmod 755 "$V/x/extra/etc/local.d/vm.start"
-sed 's/sleep 120/sleep 20/; s/sleep 15/sleep 2/g' "$(dirname "$0")/files/extra/etc/local.d/chips.start" > "$V/x/extra/etc/local.d/chips.start"; chmod 755 "$V/x/extra/etc/local.d/chips.start"
+sed 's/sleep 90/sleep 20/; s/sleep 1[05]/sleep 2/g' "$(dirname "$0")/files/extra/etc/local.d/chips.start" > "$V/x/extra/etc/local.d/chips.start"; chmod 755 "$V/x/extra/etc/local.d/chips.start"
 (cd "$V/x" && find . -mindepth 1 | cpio -o -H newc -R 0:0 --quiet | gzip) >> "$V/boot/ramdisk"
 rm -f "$V/mon"
 timeout $((T + 30)) qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 4G -display none -serial "file:$V/log" \

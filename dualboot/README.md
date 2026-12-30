@@ -18,11 +18,13 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next
 restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything), `pmsg-ramoops-0` always (warnings).
 
-**Now testing** (first real start, 2026-12-30: screen and start-up worked, then CPU core 6 died while the drivers loaded and the kernel stopped)
+**Now testing** (three real starts on 2026-12-30: fastboot; panic; freeze at "Starting local". Screen and start-up work)
+- Best explanation for the freezes: idle CPU cores went into deep sleep and never woke. One UI and OrangeFox run with it off
+  (`lpm_levels.sleep_disabled=1`), so `files/init` turns it off too. Not proven yet.
 - `files/extra/` is copied over the root at start, so small changes need only a new `recovery`, not a new `root.sqfs`.
 - The GPU is off (`&gpu` in the dts, `gpu-ui-off`): the CPU draws the interface.
-- `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 2 minutes and
-  writes each name to the log first.
+- `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 90 seconds and
+  writes each name to the log first; the USB link and, last, the deep sleep are in that list too.
 - Touch: `ft8756-spi` found the chip but could not start its firmware ("Chip ID mismatch"). Not solved.
 
 **Back to OrangeFox:** write its saved image to `/dev/block/by-name/recovery` from One UI as root.

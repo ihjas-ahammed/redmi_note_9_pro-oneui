@@ -1,13 +1,16 @@
 #!/bin/sh
-# Once the interface had 2 minutes, switches on the phone's other chips one at a time. Each is named in the kernel log first,
+# Once the interface had 90 seconds, switches on the phone's other chips one at a time. Each is named in the kernel log first,
 # which One UI can read after a crash: the last name is the one that froze the phone.
 say() { echo "<3>chips: $*" > /dev/kmsg; }
 log() { sed 's/^/<4>chips| /' | cut -c1-300 | while read -r l; do echo "$l" > /dev/kmsg; done; }
-try() { n=$1; shift; say "trying $n"; "$@" 2>&1 | log; sleep 15; say "$n ok"; }
+try() { n=$1; shift; say "trying $n"; "$@" 2>&1 | log; sleep 10; say "$n ok"; }
+usb() { touch /run/usb-ok; rc-service cheip-usb start; }
+idle() { for f in /sys/devices/system/cpu/cpu*/cpuidle/state$1/disable; do echo 0 > $f; done; sleep 15; }
 modem() { touch /run/modem-ok; rc-service rmtfs start; sleep 15; }
 (
-  sleep 120
+  sleep 90
   say "status"; tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; free -m | log
+  try usb usb
   try sound-chip modprobe qcom_q6v5_pas
   try sound modprobe -a snd_soc_lpass_va_macro snd_soc_lpass_rx_macro snd_soc_lpass_tx_macro snd_soc_sm8250
   try bluetooth modprobe hci_uart
@@ -17,5 +20,7 @@ modem() { touch /run/modem-ok; rc-service rmtfs start; sleep 15; }
   try data-link modprobe ipa
   try modem modem
   try wifi modprobe ath10k_snoc
+  try cpu-sleep idle 1
+  try cpu-deep-sleep idle 2
   say "all done"; ip -br link | log; cat /sys/class/remoteproc/*/state | log
 ) &

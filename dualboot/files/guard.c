@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
 
 	for (int tick = 0;; tick++) { // 4 a second
 		if (tick % 4 == 0) { find_inputs(); if (dog >= 0) write(dog, "1", 1); }
+		if (tick % 8 == 0) say("guard: alive\n"); // shows in the log when a freeze began
 		power = held(KEY_POWER) ? power + 1 : 0;
 		up = held(KEY_VOLUMEUP) ? up + 1 : 0;
 		if (up == 12 && left) { left = 0; say("guard: staying\n"); }

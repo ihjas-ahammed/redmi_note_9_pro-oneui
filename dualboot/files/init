@@ -24,6 +24,9 @@ fail() {
   serial & sleep 300; reboot -f
 }
 
+# no deep sleep for idle CPU cores: One UI runs without it too (lpm_levels.sleep_disabled=1), and here cores never woke up again
+for f in /sys/devices/system/cpu/cpu*/cpuidle/state[1-9]/disable; do echo 1 > $f; done 2>/dev/null
+
 # the way back to One UI, see guard.c; "back" comes from the kernel's command line
 guard "${back:-600}" &
 

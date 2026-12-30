@@ -1,0 +1,2 @@
+# not before chips.start says so
+start_pre() { [ -e /run/usb-ok ]; }
