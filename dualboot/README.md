@@ -29,8 +29,21 @@ restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything),
 **Remote help:** `remote.start` joins the owner's Tailscale as `cheip`, and dropbear answers `ssh root@cheip` with a key only, from there only. The login and
 the public key are in `/data/cheip/remote`, the private key on the phone in `/data/local/tmp/cheip-ssh-key`. None of it belongs in git.
 
-**Now testing** (ten real starts on 2026-12-30. Wi-Fi, mobile data, the loudspeaker and the GPU work. Touch, cameras and call sound do not yet; new tries
-for these are in the image, not seen on the phone)
+**Now testing** (eleven real starts on 2026-12-30. Touch, Wi-Fi, mobile data, the loudspeaker, the GPU and remote help work. Camera and call sound: not seen
+working yet. The image from the evening, recovery SHA-256 `0948655e`, is on the phone and has not been started there)
+
+New in that image:
+- The sudden restart of run 11 was guard's 10-minute limit. `chips.start` now makes `/dev/usable` after a good minute, and guard drops the limit.
+- `data.img` is 32 GB (`grow-img.sh`); `init` grows the file system in it (seen in the VM) and makes a 5 GB swap file, used after zram (not seen: the VM's img is small).
+- Camera: failed with -16 when switched on; the clock fix is in. Browser: its engine (WebKitGTK) is in `more.sqfs`. The modem's radio is switched on at the start.
+
+Next, not on the phone's system yet: our own cheip-shell (`files/shell.patch`, `shell.sh`): every app from `apk` on the home, windows that fit, X11 programs,
+Console outside the sandbox so that `sudo` works, mobile data off without losing calls, microG in Cheip Bridge. It compiles, nobody has started it. The built
+program is on the phone: `/data/redmi-dev-kit/cheip-shell-untested.tgz` (unpack as `BUILD/shell`, then `more.sh`, `test-vm.sh`, copy `more.sqfs` + `more.sha256`).
+In tests on a PC microG's settings opened in Cheip Bridge's engine; Signal started with `more-libc.c` but showed no window. `/data/cheip/more.old` is the previous `more.sqfs`.
+KVM: not possible, the log says that the CPUs start at EL1; Qualcomm's own hypervisor keeps EL2.
+
+Before that:
 - The early freezes most likely came from the touch driver: after each failed try it freed memory the wrong way. None since that was fixed.
 - Touch, all in `files/touch-fixes.patch`: the firmware is uploaded once and runs, and the chip sends an interrupt for each finger. The log of run 10
   showed that without a pause after the 4 command bytes it answers late, or with the answer to an earlier command. With 100 us the fingers are in the right
