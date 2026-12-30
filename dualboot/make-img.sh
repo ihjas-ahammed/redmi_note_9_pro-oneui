@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Run as root in One UI, with BUILD/pack/rd/bin/blocks in /data/local/tmp. Makes /data/cheip/data.img, 10 GB, ext4, at fixed places on the partition, and
+# grow-img.sh makes it bigger later. Run as root in One UI, with BUILD/pack/rd/bin/blocks in /data/local/tmp. Makes /data/cheip/data.img, 10 GB, ext4, at fixed places on the partition, and
 # proves it. The partition is only read here.
 # mke2fs runs on another file: on this one it would let f2fs move blocks (fallocate with zeroes).
 D=/data/cheip; I=$D/data.img; T=/data/local/tmp/mk; B=/data/local/tmp/blocks; R=/dev/block/sda18; mkdir -p $T

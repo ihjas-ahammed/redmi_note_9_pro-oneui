@@ -39,7 +39,7 @@ sleep 1; lock
 [ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
 say "storage locked, loading"
 # touch, ready before the interface starts. It says so on the screen, so nobody has to wait to find out
-touch_state() { dmesg | grep -E "ft8756.*(uses read|firmware does not run|does not answer)" | tail -n 1 | grep -q "uses read [0-9]" && say "$(printf '\033[1;42m TOUCH WORKS \033[0m')" || { say "$(printf '\033[1;41m NO TOUCH: hold Power 5 seconds to go back \033[0m')"; false; }; }
+touch_state() { dmesg | grep -E "ft8756.*(the firmware runs|firmware does not run|does not answer)" | tail -n 1 | grep -q "the firmware runs" && say "$(printf '\033[1;42m TOUCH WORKS \033[0m')" || { say "$(printf '\033[1;41m NO TOUCH: hold Power 5 seconds to go back \033[0m')"; false; }; }
 ( insmod /extra/usr/lib/cheip/ft8756.ko; sleep 1; touch_state || { sleep 2; touch_state; } ) &
 echo "<4>cpu speed: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr "\n" " ") sleep: $(cat /sys/devices/system/cpu/cpuidle/current_driver)" > /dev/kmsg
 grep -E "System RAM|reserved" /proc/iomem | while read -r l; do echo "<4>ram: $l" > /dev/kmsg; done
@@ -65,6 +65,15 @@ root=$(use root.sqfs ro) || fail "root.sqfs is not where it should be"
 mount -t squashfs -o ro $root /lower || fail "the system is damaged"
 more=; dev=$(use more.sqfs ro) && mkdir /more && mount -t squashfs -o ro $dev /more && more=/more || say "going on without more.sqfs"
 
+more_room() { # data.img was made bigger from One UI (grow-img.sh): the file system follows. Swap inside it, for when RAM and zram are full
+  mount --bind /ram /lower/mnt; mount --bind /dev /lower/dev; mount --bind /proc /lower/proc
+  chroot /lower /usr/sbin/resize2fs $1 > /dev/kmsg 2>&1
+  umount /lower/proc /lower/dev /lower/mnt
+  [ "$(df -m /ram | awk 'END { print $2 }')" -gt 20000 ] || return
+  [ "$(stat -c %s /ram/swap 2>/dev/null)" = 5368709120 ] || { rm -f /ram/swap; fallocate -l 5368709120 /ram/swap && chmod 600 /ram/swap && mkswap /ram/swap > /dev/kmsg; }
+  swapon -p 1 /ram/swap; echo "<4>swap: $(tail -n +2 /proc/swaps | tr "\n" " ")" > /dev/kmsg
+}
+
 saved=
 if [ -z "$clean" ]; then
   clean="no data.img"
@@ -73,6 +82,7 @@ if [ -z "$clean" ]; then
     [ $e -lt 4 ] || { say "repairing saved changes"; chroot /lower /usr/bin/e2fsck -y $dev > /dev/kmsg 2>&1; e=$?; }
     umount /lower/dev
     [ $e -lt 4 ] && mount -t ext4 -o noatime,nodiscard $dev /ram && saved=1 || clean="data.img is damaged ($e)"
+    [ -z "$saved" ] || more_room $dev
   fi
 fi
 [ -n "$saved" ] || { say "$(printf '\033[1;43m NOT SAVING CHANGES: %s \033[0m' "$clean")"; mount -t tmpfs -o size=60% none /ram; }

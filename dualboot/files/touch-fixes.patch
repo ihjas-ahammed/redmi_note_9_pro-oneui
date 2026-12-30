@@ -1,5 +1,5 @@
 diff --git a/drivers/input/touchscreen/ft8756.c b/drivers/input/touchscreen/ft8756.c
-index bfda76331..3d567643f 100644
+index bfda76331..0a8056240 100644
 --- a/drivers/input/touchscreen/ft8756.c
 +++ b/drivers/input/touchscreen/ft8756.c
 @@ -58,6 +58,7 @@
@@ -10,17 +10,19 @@ index bfda76331..3d567643f 100644
  #define FT8756_REG_POWER_MODE_SLEEP 0x03
  
  #define FT8756_APP_INFO_OFFSET 0x100
-@@ -88,6 +89,9 @@ struct ft8756_ts {
+@@ -88,6 +89,11 @@ struct ft8756_ts {
  #define FT8756_STATUS_DOWNLOAD_COMPLETE	BIT(1)
  #define FT8756_STATUS_DOWNLOAD_RECOVER	BIT(2)
  	unsigned int status;
 +	u8 answer[96]; /* the last message from the chip, for the log */
 +	struct mutex lock; /* one reader at a time */
 +	struct delayed_work again; /* looks once more while a finger is down */
++	bool finger; /* one is down */
++	unsigned long lifted; /* when the last one went. The chip calls once more then, with nothing to say */
  
  	struct touchscreen_properties prop;
  	struct ft8756_abs_object abs_obj;
-@@ -98,135 +102,172 @@ struct ft8756_ts {
+@@ -98,133 +104,176 @@ struct ft8756_ts {
  
  	struct firmware fw_entry; /* containing request fw data */
  	const char *firmware_path;
@@ -32,7 +34,16 @@ index bfda76331..3d567643f 100644
 - * this function is nearly direct copy from vendor source
 -*/
 -static int ft8756_spi_write(void *dev, const void *data, size_t len)
--{
++ * One message to the chip: command, flags, length, three dummy bytes, data. It answers with its state in the fourth byte.
++ * Both buffers have the full length: the chip gets zeroes, not whatever is in memory after the command.
++ */
++static unsigned int pause_us = 100, speed_hz = 8000000, log_answers = 2; /* can be changed while it runs, in /sys/module/ft8756 */
++module_param(pause_us, uint, 0644);
++module_param(speed_hz, uint, 0644);
++module_param(log_answers, uint, 0644);
++
++static int ft8756_transfer_with(struct ft8756_ts *ts, u8 *tx, u8 *rx, size_t len, unsigned int pause)
+ {
 -	struct spi_device *spi = to_spi_device((struct device *)dev);
 -    int ret;
 -    u32 datalen = len - 1;
@@ -43,29 +54,14 @@ index bfda76331..3d567643f 100644
 -    u8 *rxBuf = devm_kzalloc(dev, len + 9, GFP_KERNEL);
 -    if (!rxBuf)
 -		return -ENOMEM;
-+ * One message to the chip: command, flags, length, three dummy bytes, data. It answers with its state in the fourth byte.
-+ * Both buffers have the full length: the chip gets zeroes, not whatever is in memory after the command.
-+ */
-+static unsigned int pause_us = 100, speed_hz = 8000000, log_answers = 12; /* can be changed while it runs, in /sys/module/ft8756 */
-+module_param(pause_us, uint, 0644);
-+module_param(speed_hz, uint, 0644);
-+module_param(log_answers, uint, 0644);
++	/* one message, chip select held: with a pause, the chip has time to get its answer ready after the command */
++	struct spi_transfer xfer[2] = { { .tx_buf = tx, .rx_buf = rx, .len = pause ? 4 : len, .speed_hz = speed_hz } };
++	int ret;
  
 -    txBuf[txlen++] = ((u8*)data)[0];
 -    txBuf[txlen++] = WRITE_CMD;
 -    txBuf[txlen++] = (datalen >> 8) & 0xFF;
 -    txBuf[txlen++] = datalen & 0xFF;
-+static int ft8756_transfer_with(struct ft8756_ts *ts, u8 *tx, u8 *rx, size_t len, unsigned int pause)
-+{
-+	/* one message, chip select held: with a pause, the chip has time to get its answer ready after the command */
-+	struct spi_transfer xfer[2] = { { .tx_buf = tx, .rx_buf = rx, .len = pause ? 4 : len, .speed_hz = speed_hz } };
-+	int ret;
- 
--    if (datalen > 0) {
--        txlen += 3; // dummy byte
--        memcpy(&txBuf[txlen], data + 1, datalen);
--        txlen += datalen;
--    }
 +	if (pause) {
 +		xfer[0].delay.value = pause;
 +		xfer[0].delay.unit = SPI_DELAY_UNIT_USECS;
@@ -76,6 +72,16 @@ index bfda76331..3d567643f 100644
 +		ret = -EIO;
 +	usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
 +	return ret;
++}
+ 
+-    if (datalen > 0) {
+-        txlen += 3; // dummy byte
+-        memcpy(&txBuf[txlen], data + 1, datalen);
+-        txlen += datalen;
+-    }
++static int ft8756_transfer(struct ft8756_ts *ts, u8 *tx, u8 *rx, size_t len)
++{
++	return ft8756_transfer_with(ts, tx, rx, len, 0);
 +}
  
 -	struct spi_message	msg;
@@ -103,12 +109,6 @@ index bfda76331..3d567643f 100644
 -            usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
 -        }
 -    }
-+static int ft8756_transfer(struct ft8756_ts *ts, u8 *tx, u8 *rx, size_t len)
-+{
-+	return ft8756_transfer_with(ts, tx, rx, len, 0);
-+}
- 
--    usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
 +static int ft8756_spi_write(void *context, const void *data, size_t len)
 +{
 +	struct ft8756_ts *ts = context;
@@ -131,14 +131,80 @@ index bfda76331..3d567643f 100644
 +	}
 +	kfree(tx);
 +	kfree(rx);
++	return ret;
++}
++
++static u16 ft8756_crc(const u8 *data, size_t len)
++{
++	u16 crc = 0xffff;
++	int i;
++
++	while (len--) {
++		crc ^= *data++;
++		for (i = 0; i < 8; i++)
++			crc = crc & 1 ? (crc >> 1) ^ 0x8408 : crc >> 1;
++	}
++	return crc;
++}
+ 
+-    usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
++static int ft8756_spi_read(void *context, const void *reg_buf, size_t reg_size, void *val_buf, size_t val_size)
++{
++	struct ft8756_ts *ts = context;
++	size_t total = val_size + 9;
++	u8 *tx = kzalloc(total, GFP_KERNEL), *rx = kzalloc(total, GFP_KERNEL);
++	int i, ret = -ENOMEM;
++
++	if (tx && rx) {
++		tx[0] = *(const u8 *)reg_buf;
++		tx[1] = READ_CMD;
++		tx[2] = val_size >> 8;
++		tx[3] = val_size;
++		for (i = 0; i < FT8756_MAX_RETRIES; i++) {
++			ret = ft8756_transfer(ts, tx, rx, total);
++			if (!ret && ft8756_crc(rx + 7, val_size) != get_unaligned_le16(rx + 7 + val_size))
++				ret = -EBADMSG;
++			if (!ret)
++				break;
++		}
++		memcpy(ts->answer, rx, min(total, sizeof(ts->answer)));
++		if (!ret)
++			memcpy(val_buf, rx + 7, val_size);
++	}
++	kfree(tx);
++	kfree(rx);
  	return ret;
  }
  
--/*
++/* The chip's list of fingers is whole: the count fits, every place is on the screen, no finger is there twice */
++static bool ft8756_sane(struct ft8756_ts *ts, const u8 *val)
++{
++	int i, down = 0, seen = 0;
++
++	if (val[1] > TOUCH_MAX_FINGER_NUM)
++		return false;
++	for (i = 0; i < TOUCH_MAX_FINGER_NUM; i++) {
++		const u8 *f = val + 2 + 6 * i;
++		int id = f[2] >> 4;
++
++		if (id >= TOUCH_MAX_FINGER_NUM)
++			continue; /* ff: not used */
++		if (((f[0] & 0xf) << 8 | f[1]) > ts->prop.max_x || ((f[2] & 0xf) << 8 | f[3]) > ts->prop.max_y || seen & BIT(id))
++			return false;
++		seen |= BIT(id);
++		down += !(f[0] & 0x40);
++	}
++	return down == val[1];
++}
++
+ /*
 - * this function is nearly direct copy from vendor source
 -*/
 -static int ft8756_spi_read(void *dev, const void *reg_buf, size_t reg_size, void *val_buf, size_t val_size)
-+static u16 ft8756_crc(const u8 *data, size_t len)
++ * The fingers. Without a pause after the command, this chip often answers late, or with its answer to an earlier command. Its
++ * checksum at the end is mostly wrong here although the fingers are right, so an answer that makes sense counts too.
++ */
++static bool ft8756_after_lift(struct ft8756_ts *ts)
  {
 -	struct spi_device *spi = to_spi_device((struct device *)dev);
 -    int ret, i, j;
@@ -200,80 +266,21 @@ index bfda76331..3d567643f 100644
 -            usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
 -        }
 -    }
-+	u16 crc = 0xffff;
-+	int i;
++	return !ts->finger && ts->lifted && time_before(jiffies, ts->lifted + msecs_to_jiffies(60));
++}
  
 -    usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
-+	while (len--) {
-+		crc ^= *data++;
-+		for (i = 0; i < 8; i++)
-+			crc = crc & 1 ? (crc >> 1) ^ 0x8408 : crc >> 1;
-+	}
-+	return crc;
-+}
-+
-+static int ft8756_spi_read(void *context, const void *reg_buf, size_t reg_size, void *val_buf, size_t val_size)
-+{
-+	struct ft8756_ts *ts = context;
-+	size_t total = val_size + 9;
-+	u8 *tx = kzalloc(total, GFP_KERNEL), *rx = kzalloc(total, GFP_KERNEL);
-+	int i, ret = -ENOMEM;
-+
-+	if (tx && rx) {
-+		tx[0] = *(const u8 *)reg_buf;
-+		tx[1] = READ_CMD;
-+		tx[2] = val_size >> 8;
-+		tx[3] = val_size;
-+		for (i = 0; i < FT8756_MAX_RETRIES; i++) {
-+			ret = ft8756_transfer(ts, tx, rx, total);
-+			if (!ret && ft8756_crc(rx + 7, val_size) != get_unaligned_le16(rx + 7 + val_size))
-+				ret = -EBADMSG;
-+			if (!ret)
-+				break;
-+		}
-+		memcpy(ts->answer, rx, min(total, sizeof(ts->answer)));
-+		if (!ret)
-+			memcpy(val_buf, rx + 7, val_size);
-+	}
-+	kfree(tx);
-+	kfree(rx);
- 	return ret;
- }
- 
-+/* The chip's list of fingers is whole: the count fits, every place is on the screen, no finger is there twice */
-+static bool ft8756_sane(struct ft8756_ts *ts, const u8 *val)
-+{
-+	int i, down = 0, seen = 0;
-+
-+	if (val[1] > TOUCH_MAX_FINGER_NUM)
-+		return false;
-+	for (i = 0; i < TOUCH_MAX_FINGER_NUM; i++) {
-+		const u8 *f = val + 2 + 6 * i;
-+		int id = f[2] >> 4;
-+
-+		if (id >= TOUCH_MAX_FINGER_NUM)
-+			continue; /* ff: not used */
-+		if (((f[0] & 0xf) << 8 | f[1]) > ts->prop.max_x || ((f[2] & 0xf) << 8 | f[3]) > ts->prop.max_y || seen & BIT(id))
-+			return false;
-+		seen |= BIT(id);
-+		down += !(f[0] & 0x40);
-+	}
-+	return down == val[1];
-+}
-+
-+/*
-+ * The fingers. Without a pause after the command, this chip often answers late, or with its answer to an earlier command. Its
-+ * checksum at the end is mostly wrong here although the fingers are right, so an answer that makes sense counts too.
-+ */
+-	return ret;
 +static int ft8756_points(struct ft8756_ts *ts, u8 *val)
 +{
 +	const size_t size = POINT_DATA_LEN, total = size + 9 + 17;
 +	u8 *tx = kzalloc(total, GFP_KERNEL), *rx = kzalloc(total, GFP_KERNEL);
 +	const char *how = NULL;
-+	int ret = -ENOMEM, try;
++	bool lift = ft8756_after_lift(ts);
++	int ret = -ENOMEM, try, tries = lift ? 1 : 3;
 +	size_t at = 0;
 +
-+	for (try = 1; tx && rx && !how && try <= 3; try++) {
++	for (try = 1; tx && rx && !how && try <= tries; try++) {
 +		tx[0] = 0x01;
 +		tx[1] = READ_CMD;
 +		tx[2] = size >> 8;
@@ -290,7 +297,7 @@ index bfda76331..3d567643f 100644
 +			at--;
 +			memcpy(val, rx + at, size);
 +		}
-+		if (ts->logged < log_answers || (!how && ts->logged < log_answers * 4)) {
++		if (!lift && (ts->logged < log_answers || (!how && ts->logged < log_answers * 4))) {
 +			ts->logged++;
 +			dev_warn(ts->dev, "fingers, try %d: %d, %s at %zu\n", try, ret, how ?: "no answer", at);
 +			dev_warn(ts->dev, "  %*phN\n", 44, rx);
@@ -302,12 +309,10 @@ index bfda76331..3d567643f 100644
 +	kfree(tx);
 +	kfree(rx);
 +	return how ? 0 : ret ?: -EBADMSG;
-+}
-+
+ }
+ 
  const struct regmap_config ft8756_regmap_config_32bit = {
- 	.reg_bits = 8,
- 	.val_bits = 8,
-@@ -249,32 +290,39 @@ static void ft8756_reset(struct ft8756_ts *ts)
+@@ -249,32 +298,39 @@ static void ft8756_reset(struct ft8756_ts *ts)
  	gpiod_set_value_cansleep(ts->reset_gpio, 0);
      msleep(1);
  	gpiod_set_value_cansleep(ts->reset_gpio, 1);
@@ -370,7 +375,7 @@ index bfda76331..3d567643f 100644
  }
  
  static int ft8756_input_dev_config(struct ft8756_ts *ts)
-@@ -342,23 +390,28 @@ static void ft8756_report(struct ft8756_ts *ts)
+@@ -342,23 +398,31 @@ static void ft8756_report(struct ft8756_ts *ts)
  	u8 input_id = 0;
      u8 point[POINT_DATA_LEN] = { 0 };
      unsigned int base = 0;
@@ -382,6 +387,8 @@ index bfda76331..3d567643f 100644
 -		dev_err(ts->dev,
 -			"Cannot read touch point data: %d\n", ret);
 +	ret = ft8756_points(ts, point);
++	if (ret && ft8756_after_lift(ts))
++		goto exit;
 +	if (ret) {
 +		dev_err_ratelimited(ts->dev, "no touch data: %d, answer %*ph\n", ret, 11, ts->answer);
 +		if (++ts->bad == 20)
@@ -389,6 +396,7 @@ index bfda76331..3d567643f 100644
 +		if (ts->missed++ < 3) /* it may have been the message that the finger is gone */
 +			mod_delayed_work(system_highpri_wq, &ts->again, msecs_to_jiffies(30));
 +		else { /* then let go of all */
++			ts->finger = false;
 +			input_mt_sync_frame(input);
 +			input_sync(input);
 +		}
@@ -412,7 +420,7 @@ index bfda76331..3d567643f 100644
      for(i = 0; i < TOUCH_MAX_FINGER_NUM; i++) {
          base = 6 * i;
          input_id = point[base + 4] >> 4;
-@@ -385,6 +438,11 @@ static void ft8756_report(struct ft8756_ts *ts)
+@@ -385,6 +449,11 @@ static void ft8756_report(struct ft8756_ts *ts)
              if (obj->p == 0)
                  obj->p = 1;
  
@@ -424,10 +432,13 @@ index bfda76331..3d567643f 100644
              input_mt_slot(input, input_id);
              input_mt_report_slot_state(input,
                              MT_TOOL_FINGER, true);
-@@ -400,52 +458,37 @@ static void ft8756_report(struct ft8756_ts *ts)
+@@ -400,52 +469,40 @@ static void ft8756_report(struct ft8756_ts *ts)
  	input_mt_sync_frame(input);
  
  	input_sync(input);
++	if (ts->finger && !down)
++		ts->lifted = jiffies;
++	ts->finger = down;
 +	if (down)
 +		mod_delayed_work(system_highpri_wq, &ts->again, msecs_to_jiffies(100));
  
@@ -496,7 +507,7 @@ index bfda76331..3d567643f 100644
  }
  
  static int ft8756_calc_ecc(struct ft8756_ts *ts, const u32 addr, u32 size, u16* ecc_value) {
-@@ -494,69 +537,65 @@ static int ft8756_calc_ecc(struct ft8756_ts *ts, const u32 addr, u32 size, u16*
+@@ -494,69 +551,65 @@ static int ft8756_calc_ecc(struct ft8756_ts *ts, const u32 addr, u32 size, u16*
      return ret;
  }
  
@@ -560,11 +571,11 @@ index bfda76331..3d567643f 100644
 -		    dev_err(ts->dev, "%s: failed write to pram\n", __func__);
 -            goto exit;
 -        }
--
--        ecc = 0;
 +	for (pos = 0; pos < size; pos += len) {
 +		u16 ecc = 0, chip = 0;
  
+-        ecc = 0;
+-
 -        for(j = 0; j < packet_length; j += 2) {
 -            ecc ^= (fwdata[j + offset] << 8) | (fwdata[j + offset + 1]);
 -            for(k = 0; k < 16; k++)
@@ -619,7 +630,7 @@ index bfda76331..3d567643f 100644
  }
  
  static void _ft8756_download_firmware(struct ft8756_ts *ts) {
-@@ -629,47 +668,49 @@ static void _ft8756_download_firmware(struct ft8756_ts *ts) {
+@@ -629,47 +682,49 @@ static void _ft8756_download_firmware(struct ft8756_ts *ts) {
          }
      }
  
@@ -701,7 +712,7 @@ index bfda76331..3d567643f 100644
  }
  
  static int ft8756_spi_probe(struct spi_device *spi)
-@@ -686,6 +727,9 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -686,6 +741,9 @@ static int ft8756_spi_probe(struct spi_device *spi)
  	if (!ts)
  		return -ENOMEM;
  
@@ -711,7 +722,7 @@ index bfda76331..3d567643f 100644
  	/* Set SPI mode and bits per word, and perform SPI setup */
      spi->mode = SPI_MODE_0;
  	spi->bits_per_word = 8;
-@@ -707,14 +751,10 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -707,14 +765,10 @@ static int ft8756_spi_probe(struct spi_device *spi)
  	regmap_config->max_raw_write = max_size - 9;
  
  	/* Initialize the regmap using the provided configuration */
@@ -727,7 +738,7 @@ index bfda76331..3d567643f 100644
      ts->irq = spi->irq;
  
      /* Allocate memory for GPIO supplies */
-@@ -748,6 +788,8 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -748,6 +802,8 @@ static int ft8756_spi_probe(struct spi_device *spi)
  
  	gpiod_set_consumer_name(ts->irq_gpio, "ft8756 irq");
  
@@ -736,7 +747,7 @@ index bfda76331..3d567643f 100644
      /* If the device follows a DRM panel, skip regulator initialization */
  	if (drm_is_panel_follower(dev))
  		goto skip_regulators;
-@@ -775,9 +817,13 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -775,9 +831,13 @@ static int ft8756_spi_probe(struct spi_device *spi)
  		return ret;
  
  skip_regulators:
@@ -753,7 +764,7 @@ index bfda76331..3d567643f 100644
  
      /* Parse the firmware path from the device tree */
  	ret = of_property_read_string(dev->of_node, "firmware-name", &ts->firmware_path);
-@@ -794,7 +840,7 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -794,7 +854,7 @@ static int ft8756_spi_probe(struct spi_device *spi)
  
      /* Request threaded IRQ for touch screen interrupts */
  	ret = devm_request_threaded_irq(dev, ts->irq, NULL, ft8756_irq_handler,
@@ -762,7 +773,7 @@ index bfda76331..3d567643f 100644
  	if (ret) {
          dev_err(dev, "request irq failed: %d\n", ret);
          return ret;
-@@ -802,6 +848,8 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -802,6 +862,8 @@ static int ft8756_spi_probe(struct spi_device *spi)
  
      /* Set up delayed work for firmware download */
  	devm_delayed_work_autocancel(dev, &ts->work, ft8756_download_firmware);
@@ -771,7 +782,7 @@ index bfda76331..3d567643f 100644
  
  	/* Schedule the delayed work */
  	schedule_delayed_work(&ts->work, 0);
-@@ -824,8 +872,11 @@ static int __maybe_unused ft8756_internal_pm_suspend(struct device *dev)
+@@ -824,8 +886,11 @@ static int __maybe_unused ft8756_internal_pm_suspend(struct device *dev)
  	ts->status |= FT8756_STATUS_SUSPEND;
  
  	cancel_delayed_work_sync(&ts->work);
@@ -784,7 +795,7 @@ index bfda76331..3d567643f 100644
  	if (ret)
  		dev_err(ts->dev, "Cannot enter sleep!\n");
  	return 0;
-@@ -833,14 +884,11 @@ static int __maybe_unused ft8756_internal_pm_suspend(struct device *dev)
+@@ -833,14 +898,11 @@ static int __maybe_unused ft8756_internal_pm_suspend(struct device *dev)
  
  static int __maybe_unused ft8756_pm_suspend(struct device *dev)
  {
@@ -799,7 +810,7 @@ index bfda76331..3d567643f 100644
  	ret = ft8756_internal_pm_suspend(dev);
  	return ret;
  }
-@@ -860,14 +908,11 @@ static int __maybe_unused ft8756_internal_pm_resume(struct device *dev)
+@@ -860,14 +922,11 @@ static int __maybe_unused ft8756_internal_pm_resume(struct device *dev)
  
  static int __maybe_unused ft8756_pm_resume(struct device *dev)
  {
@@ -814,7 +825,7 @@ index bfda76331..3d567643f 100644
  	ret = ft8756_internal_pm_resume(dev);
  	return ret;
  }
-@@ -880,9 +925,7 @@ static int panel_prepared(struct drm_panel_follower *follower)
+@@ -880,9 +939,7 @@ static int panel_prepared(struct drm_panel_follower *follower)
  {
  	struct ft8756_ts *ts = container_of(follower, struct ft8756_ts, panel_follower);
  
@@ -825,7 +836,7 @@ index bfda76331..3d567643f 100644
  	return ft8756_internal_pm_resume(ts->dev);
  }
  
-@@ -890,10 +933,6 @@ static int panel_unpreparing(struct drm_panel_follower *follower)
+@@ -890,10 +947,6 @@ static int panel_unpreparing(struct drm_panel_follower *follower)
  {
  	struct ft8756_ts *ts = container_of(follower, struct ft8756_ts, panel_follower);
  

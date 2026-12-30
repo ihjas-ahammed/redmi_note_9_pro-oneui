@@ -1,0 +1,794 @@
+diff --git a/shell/src/bridge.rs b/shell/src/bridge.rs
+index 76eedc5..e62693c 100644
+--- a/shell/src/bridge.rs
++++ b/shell/src/bridge.rs
+@@ -13,6 +13,36 @@ use std::path::{Path, PathBuf};
+ 
+ const PREFIX: &str = "linux.bridge.";
+ const ENGINE: &str = "/usr/bin/android-translation-layer";
++/// What the engine lacks of Android's C library (tools/more-libc.c)
++pub const MORE_LIBC: &str = "/usr/lib/cheip/more-libc.so";
++
++/// microG, the free Play services: the engine takes these into every app that
++/// asks for Google's. Downloaded and checked by the helper. The Google account
++/// is in the keyring, one for all apps, and added in microG's own window
++const MICROG: &str = "/var/lib/cheip/microg";
++const GMS: &str = "com.google.android.gms";
++
++/// Once per start: microG is fetched when it is not there, and its settings
++/// are an app on the home
++fn microg() {
++    static ONCE: std::sync::Once = std::sync::Once::new();
++    ONCE.call_once(|| {
++        std::thread::spawn(|| {
++            let apk = Path::new(MICROG).join(format!("{GMS}.apk"));
++            for _ in 0..60 {
++                if apk.exists() || crate::system::helper(&["bridge", "microg"]) {
++                    break;
++                }
++                std::thread::sleep(std::time::Duration::from_secs(60));
++            }
++            let size = |p: &Path| p.metadata().map(|m| m.len()).ok();
++            let ours = dir(&shell_id(GMS)).map(|d| d.join("app.apk"));
++            if apk.exists() && ours.is_some_and(|o| size(&o) != size(&apk)) && install(&apk).is_ok() {
++                let _ = dir(&shell_id(GMS)).map(|d| std::fs::write(d.join("name"), "microG"));
++            }
++        });
++    });
++}
+ 
+ /// The engine is on the phone: the switch in Settings is on
+ pub fn on() -> bool {
+@@ -113,6 +143,7 @@ pub fn installed_apps() -> Vec<(String, String, Option<PathBuf>)> {
+     if !on() {
+         return Vec::new();
+     }
++    microg();
+     let mut v: Vec<_> = root()
+         .and_then(|r| std::fs::read_dir(r).ok())
+         .into_iter()
+@@ -147,7 +178,15 @@ pub fn binds(id: &str) -> Vec<String> {
+     match dir(id) {
+         Some(d) => {
+             let d = d.to_string_lossy().to_string();
+-            vec!["--ro-bind".into(), d.clone(), d]
++            let mut a = vec!["--ro-bind".to_string(), d.clone(), d];
++            let home = std::env::var("HOME").unwrap_or_default();
++            for e in std::fs::read_dir(MICROG).into_iter().flatten().flatten() {
++                let name = e.file_name().to_string_lossy().to_string();
++                if name.ends_with(".apk") {
++                    a.extend(["--ro-bind".into(), format!("{MICROG}/{name}"), format!("{home}/.local/share/android_translation_layer/_installed_apks_/{name}")]);
++                }
++            }
++            a
+         }
+         None => Vec::new(),
+     }
+diff --git a/shell/src/controller.rs b/shell/src/controller.rs
+index bbabedb..1abe658 100644
+--- a/shell/src/controller.rs
++++ b/shell/src/controller.rs
+@@ -1509,7 +1509,7 @@ pub fn start_hw_thread() {
+             // Android apps installed from inside Android (Aurora Store, F-Droid):
+             // nobody told the home, they showed up only after some other app
+             // was opened
+-            let now = sys::android_apps_stamp();
++            let now = Some((sys::android_apps_stamp(), crate::linux_apps::stamp()));
+             if now != apps {
+                 apps = now;
+                 let _ = slint::invoke_from_event_loop(|| {
+@@ -4433,7 +4433,6 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
+     if st.borrow().live {
+         std::thread::spawn(|| {
+             std::thread::sleep(std::time::Duration::from_secs(40));
+-            sys::helper(&["i2cscan"]);
+             let pending = ["ds-booted", "oc-gpu-booted"].iter().any(|f| std::path::Path::new(&format!("/var/lib/cheip/{f}")).exists());
+             if pending {
+                 std::thread::sleep(std::time::Duration::from_secs(560));
+diff --git a/shell/src/ctl_wl.rs b/shell/src/ctl_wl.rs
+index da45b6d..c4a386f 100644
+--- a/shell/src/ctl_wl.rs
++++ b/shell/src/ctl_wl.rs
+@@ -53,6 +53,9 @@ struct Wl {
+     pending: Option<String>,
+     shown: Option<u32>,
+     android_shown: bool,
++    /// Linux apps with several windows: those behind the one in `windows`,
++    /// each comes back when the one over it closes
++    behind: HashMap<String, Vec<u32>>,
+ }
+ 
+ thread_local! {
+@@ -473,11 +476,18 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
+                     // in the background is the browser, not the app being
+                     // opened (0.5.6: K-9 Mail showed the browser)
+                     .or_else(|| if lower.is_empty() { PRELOAD.lock().ok().and_then(|mut p| p.take()).map(|a| a.to_string()) } else { None })
+-                    .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || lower.contains(&p.to_lowercase())));
++                    .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || p.starts_with("linux.app.") || lower.contains(&p.to_lowercase())))
++                    // one more window of the program on screen, by another name
++                    .or_else(|| Some(g.get_app_id().to_string()).filter(|a| g.get_app_open() && a.starts_with("linux.app.")));
+                 if let Some(app) = app {
+                     // an Android app comes back in a new window after another
+                     // screen of Android covered it: that one from now on
+-                    if !w.windows.contains_key(&app) || lower.starts_with("waydroid.") {
++                    let another = app.starts_with("linux.app.") && w.windows.get(&app).is_some_and(|v| *v != id);
++                    if another {
++                        let before = w.windows[&app];
++                        w.behind.entry(app.clone()).or_default().push(before);
++                    }
++                    if another || !w.windows.contains_key(&app) || lower.starts_with("waydroid.") {
+                         w.windows.insert(app.clone(), id);
+                     }
+                     if w.pending.as_deref() == Some(app.as_str()) {
+@@ -684,17 +694,36 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
+         }
+         ToUi::Closed { id } => {
+             let mut was_shown = false;
++            let mut back = None;
+             WL.with(|w| {
+                 let mut w = w.borrow_mut();
++                w.behind.values_mut().for_each(|v| v.retain(|i| *i != id));
++                if let Some(app) = w.windows.iter().find(|(_, v)| **v == id).map(|(a, _)| a.clone()) {
++                    if let Some(prev) = w.behind.get_mut(&app).and_then(|v| v.pop()) {
++                        w.windows.insert(app, prev);
++                        if w.shown == Some(id) {
++                            w.shown = Some(prev);
++                            back = Some(prev);
++                        }
++                    }
++                }
+                 w.windows.retain(|_, v| *v != id);
+                 if w.shown == Some(id) {
+                     w.shown = None;
+                     was_shown = true;
+                 }
+             });
++            if back.is_some() {
++                send(ToWl::Show(back));
++            }
+             if was_shown {
+                 g.set_wl_has_frame(false);
+-                if g.get_app_open() {
++                let app = g.get_app_id().to_string();
++                if g.get_app_open() && app.starts_with("linux.app.") {
++                    // a splash screen: the program's window is on its way
++                    WL.with(|w| w.borrow_mut().pending = Some(app.clone()));
++                    next_window(app, 20);
++                } else if g.get_app_open() {
+                     g.invoke_close_app();
+                 }
+             }
+@@ -702,6 +731,53 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
+     }
+ }
+ 
++/// Two seconds for the next window of a program that closed its only one;
++/// home at once when the program is gone too
++fn next_window(app: String, tries: u8) {
++    slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
++        let Some(ui) = crate::controller::ui_handle() else { return };
++        let g = ui.global::<Shell>();
++        if !g.get_app_open() || g.get_app_id().as_str() != app || WL.with(|w| w.borrow().windows.contains_key(&app)) {
++            return;
++        }
++        if tries > 0 && app_pids().iter().any(|(a, _)| *a == app) {
++            next_window(app, tries - 1);
++        } else {
++            g.invoke_close_app();
++        }
++    });
++}
++
++/// Programs for X11 get an X server whose windows are ours (xwayland-satellite),
++/// from the first Linux program opened on
++fn x11(socket: &str) -> Option<&'static str> {
++    static RUNS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    const DISPLAY: &str = ":7";
++    let on = *RUNS.get_or_init(|| {
++        std::process::Command::new("xwayland-satellite")
++            .arg(DISPLAY)
++            .env("WAYLAND_DISPLAY", socket)
++            .stdin(std::process::Stdio::null())
++            .stdout(std::process::Stdio::null())
++            .stderr(std::fs::File::create(app_log("x11")).map(std::process::Stdio::from).unwrap_or_else(|_| std::process::Stdio::null()))
++            .spawn()
++            .map(|mut c| std::thread::spawn(move || c.wait()))
++            .is_ok()
++    });
++    on.then_some(DISPLAY)
++}
++
++/// 3 GB or more: programs left in the background can go on
++fn roomy() -> bool {
++    static R: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *R.get_or_init(|| {
++        std::fs::read_to_string("/proc/meminfo")
++            .ok()
++            .and_then(|m| m.lines().find_map(|l| l.strip_prefix("MemTotal:")?.split_whitespace().next()?.parse::<u64>().ok()))
++            .is_some_and(|kb| kb > 2_700_000)
++    })
++}
++
+ /// The shell opens `app`: show its window, start it if it isn't running
+ pub fn open(ui: &AppWindow, app: &str, android: bool) {
+     let g = ui.global::<Shell>();
+@@ -1208,7 +1284,9 @@ mod sandbox_tests {
+ }
+ 
+ fn spawn_app(app: &str, prog: &str, args: &[String], socket: &str) {
+-    let boxed = if app.starts_with("linux.") {
++    let boxed = if crate::linux_apps::free(app) {
++        None
++    } else if app.starts_with("linux.") {
+         // camera and microphone only for the apps allowed in their Store page
+         sandbox_args("").map(|mut a| {
+             a.extend(own_home(app));
+@@ -1280,6 +1358,14 @@ fn spawn_app(app: &str, prog: &str, args: &[String], socket: &str) {
+         // where memory is short: an app takes half of it (measured by zortald,
+         // #357), and a game still has the GPU
+         c.env("ATL_DISABLE_WINDOW_DECORATIONS", "0");
++        // pages inside apps, the Google sign-in too
++        c.env("ATL_UGLY_ENABLE_WEBVIEW", "1");
++        if crate::perms::allowed(app, "mic") {
++            c.env("ATL_UGLY_ENABLE_MICROPHONE", "1");
++        }
++        if std::path::Path::new(crate::bridge::MORE_LIBC).exists() {
++            c.env("LD_PRELOAD", crate::bridge::MORE_LIBC);
++        }
+         if crate::system::low_ram() {
+             c.env("GSK_RENDERER", "cairo");
+         }
+@@ -1290,6 +1376,18 @@ fn spawn_app(app: &str, prog: &str, args: &[String], socket: &str) {
+     if packaged(app) {
+         c.env_remove("SLINT_BACKEND").env_remove("SLINT_SCALE_FACTOR").env_remove("SLINT_KMS_ROTATION").env_remove("CHEIP_RENDERER");
+     }
++    if app.starts_with("linux.app.") {
++        c.env_remove("SLINT_BACKEND").env_remove("SLINT_SCALE_FACTOR").env_remove("SLINT_KMS_ROTATION").env_remove("CHEIP_RENDERER");
++        // each toolkit's own word for "Wayland first, X11 if you must"
++        c.env("GDK_BACKEND", "wayland,x11").env("QT_QPA_PLATFORM", "wayland;xcb").env("SDL_VIDEODRIVER", "wayland,x11").env("ELECTRON_OZONE_PLATFORM_HINT", "auto");
++        c.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
++        if let Some(d) = x11(socket) {
++            c.env("DISPLAY", d);
++        }
++    }
++    if let Some(home) = std::env::var_os("HOME").filter(|_| crate::linux_apps::free(app)) {
++        c.current_dir(home);
++    }
+     // open and save with the Cheip OS picker (system/portal), not GTK's own
+     // desktop dialog; only when the portal is there, else GTK's dialog stays
+     if app != "browser" && std::path::Path::new("/usr/share/xdg-desktop-portal/portals/cheip.portal").exists() && std::path::Path::new("/usr/libexec/xdg-desktop-portal").exists() {
+@@ -1382,7 +1480,9 @@ pub fn kill_app(app: &str) {
+         }
+     });
+     WL.with(|w| {
+-        w.borrow_mut().windows.remove(app);
++        let mut w = w.borrow_mut();
++        w.windows.remove(app);
++        w.behind.remove(app);
+     });
+ }
+ 
+@@ -1446,7 +1546,13 @@ fn pause_in_background(app: String) {
+     if on_screen(&app) || crate::controller::standby_kept().contains(&app) {
+         return;
+     }
++    if roomy() && crate::linux_apps::free(&app) {
++        return;
++    }
+     pause_app(&app, true);
++    if roomy() {
++        return;
++    }
+     // three minutes in the background: closed, its memory back
+     let gen = BG_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+     std::thread::spawn(move || {
+@@ -2037,6 +2143,16 @@ fn touch_hook(kind: i32, slot: i32, x: f32, y: f32, time: u32) {
+     match kind {
+         0 => {
+             FINGERS.with(|f| f.set(fingers | bit));
++            // three fingers: the keyboard comes or goes, for programs that do
++            // not say when they want text (X11, terminals, games)
++            if (fingers | bit).count_ones() == 3 {
++                if let Some(ui) = crate::controller::ui_handle() {
++                    let g = ui.global::<Shell>();
++                    if g.get_app_id().starts_with("linux.") {
++                        g.set_wl_kb(!g.get_wl_kb());
++                    }
++                }
++            }
+             send_shown(|id| ToWl::Touch { id, kind: 0, slot, x: lx, y: ly, time });
+         }
+         1 if fingers & bit != 0 => {
+diff --git a/shell/src/linux_apps.rs b/shell/src/linux_apps.rs
+index 59639cc..9c279bc 100644
+--- a/shell/src/linux_apps.rs
++++ b/shell/src/linux_apps.rs
+@@ -73,8 +73,120 @@ fn desktop_field(text: &str, key: &str) -> Option<String> {
+     None
+ }
+ 
++/// Programs the owner installed with apk: every desktop file that is meant to
++/// be seen, but for the Store's own apps above and Waydroid's
++const OTHER: &str = "linux.app.";
++
++#[derive(Clone)]
++struct Other {
++    id: String,
++    name: String,
++    icon: Option<PathBuf>,
++    argv: Vec<String>,
++    /// what its windows may call themselves
++    ids: Vec<String>,
++}
++
++/// Outside the Store's sandbox: programs installed by hand, as on any Linux
++/// (Chromium brings its own), and Console, where sudo cannot work inside one
++pub fn free(app: &str) -> bool {
++    app.starts_with(OTHER) || app == "linux.gnome-console"
++}
++
++fn folders() -> Vec<PathBuf> {
++    let mut v = vec![PathBuf::from("/usr/share/applications"), PathBuf::from("/usr/local/share/applications")];
++    v.extend(std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share/applications")));
++    v
++}
++
++/// Changes when a program is installed or removed, whoever did it
++pub fn stamp() -> Vec<Option<std::time::SystemTime>> {
++    folders().iter().map(|d| d.metadata().and_then(|m| m.modified()).ok()).collect()
++}
++
++/// The words of an Exec line: quotes hold a word together, %f %U and the like go
++fn words(exec: &str) -> Vec<String> {
++    let (mut out, mut word, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
++    let mut chars = exec.chars();
++    while let Some(c) = chars.next() {
++        match c {
++            '"' => {
++                quoted = !quoted;
++                any = true;
++            }
++            '\\' => word.extend(chars.next()),
++            '%' => {
++                if chars.next() == Some('%') {
++                    word.push('%');
++                }
++            }
++            c if c.is_whitespace() && !quoted => {
++                if any || !word.is_empty() {
++                    out.push(std::mem::take(&mut word));
++                }
++                any = false;
++            }
++            c => word.push(c),
++        }
++    }
++    if any || !word.is_empty() {
++        out.push(word);
++    }
++    out
++}
++
++fn other(file: &str, text: &str) -> Option<Other> {
++    let is = |k: &str| desktop_field(text, k).is_some_and(|v| v == "true");
++    if file.starts_with("waydroid.") || file == "Waydroid" || CURATED.iter().any(|c| c.desktop == file) {
++        return None;
++    }
++    if desktop_field(text, "Type").as_deref() != Some("Application") || is("NoDisplay") || is("Hidden") || desktop_field(text, "OnlyShowIn").is_some() {
++        return None;
++    }
++    let mut argv = words(&desktop_field(text, "Exec")?);
++    let mut ids = vec![file.to_lowercase()];
++    ids.extend(desktop_field(text, "StartupWMClass").map(|c| c.to_lowercase()));
++    ids.extend(argv.first().and_then(|p| p.rsplit('/').next()).map(|p| p.to_lowercase()));
++    if argv.is_empty() {
++        return None;
++    }
++    if is("Terminal") {
++        argv.splice(0..0, ["kgx".to_string(), "--".to_string()]);
++    }
++    let name = desktop_field(text, "Name").unwrap_or_else(|| file.to_string());
++    Some(Other { id: format!("{OTHER}{file}"), name, icon: icon_named(&desktop_field(text, "Icon").unwrap_or_else(|| file.to_string())), argv, ids })
++}
++
++/// Read again only when something was installed or removed
++fn others() -> Vec<Other> {
++    type Kept = Option<(Vec<Option<std::time::SystemTime>>, Vec<Other>)>;
++    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(None);
++    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
++    let now = stamp();
++    if let Some((at, list)) = kept.as_ref() {
++        if *at == now {
++            return list.clone();
++        }
++    }
++    let mut list: Vec<Other> = folders()
++        .iter()
++        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
++        .filter_map(|e| {
++            let file = e.file_name().to_string_lossy().strip_suffix(".desktop")?.to_string();
++            other(&file, &std::fs::read_to_string(e.path()).ok()?)
++        })
++        .collect();
++    list.sort_by_key(|o| o.name.to_lowercase());
++    list.dedup_by(|a, b| a.id == b.id);
++    *kept = Some((now, list.clone()));
++    list
++}
++
+ /// The command line from the desktop file, without the %f %U field codes
+ pub fn command(id: &str) -> Option<Vec<String>> {
++    if id.starts_with(OTHER) {
++        return others().into_iter().find(|o| o.id == id).map(|o| o.argv);
++    }
+     let c = by_id(id)?;
+     let text = std::fs::read_to_string(desktop_path(c)).ok()?;
+     let exec = desktop_field(&text, "Exec")?;
+@@ -85,10 +197,14 @@ pub fn command(id: &str) -> Option<Vec<String>> {
+ /// The app's icon from the icon theme: the biggest PNG, else the SVG
+ pub fn icon(c: &Curated) -> Option<PathBuf> {
+     let name = std::fs::read_to_string(desktop_path(c)).ok().and_then(|t| desktop_field(&t, "Icon")).unwrap_or_else(|| c.desktop.to_string());
++    icon_named(&name)
++}
++
++fn icon_named(name: &str) -> Option<PathBuf> {
+     if name.starts_with('/') {
+         return Some(PathBuf::from(name)).filter(|p| p.exists());
+     }
+-    for size in ["256x256", "128x128", "96x96", "64x64", "48x48"] {
++    for size in ["256x256", "192x192", "512x512", "128x128", "96x96", "64x64", "48x48"] {
+         let p = PathBuf::from(format!("/usr/share/icons/hicolor/{size}/apps/{name}.png"));
+         if p.exists() {
+             return Some(p);
+@@ -109,11 +225,14 @@ pub fn installed_pkgs() -> Vec<(String, String)> {
+ 
+ /// Installed Linux apps for the home: (shell id, name, icon)
+ pub fn installed_apps() -> Vec<(String, String, Option<PathBuf>)> {
+-    CURATED.iter().filter(|c| installed(c)).map(|c| (shell_id(c.pkg), c.name.to_string(), icon(c))).collect()
++    CURATED.iter().filter(|c| installed(c)).map(|c| (shell_id(c.pkg), c.name.to_string(), icon(c))).chain(others().into_iter().map(|o| (o.id, o.name, o.icon))).collect()
+ }
+ 
+ /// The Wayland app_id belongs to this Linux app
+ pub fn matches_app_id(app_id_lower: &str) -> Option<String> {
++    if let Some(o) = others().into_iter().find(|o| o.ids.iter().any(|i| i == app_id_lower)) {
++        return Some(o.id);
++    }
+     CURATED
+         .iter()
+         .find(|c| installed(c) && (app_id_lower == c.desktop.to_lowercase() || app_id_lower.contains(&c.pkg.replace("gnome-", ""))))
+@@ -123,3 +242,26 @@ pub fn matches_app_id(app_id_lower: &str) -> Option<String> {
+ pub fn progress_file(pkg: &str) -> PathBuf {
+     Path::new("/run").join(format!("cheip-linux-{pkg}.progress"))
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn exec_lines() {
++        assert_eq!(words("/usr/bin/chromium-browser %U"), ["/usr/bin/chromium-browser"]);
++        assert_eq!(words("env A=1 \"my app\" --x=%f 100%%"), ["env", "A=1", "my app", "--x=", "100%"]);
++    }
++
++    #[test]
++    fn programs_from_apk() {
++        let o = other("chromium", "[Desktop Entry]\nType=Application\nName=Chromium\nExec=/usr/bin/chromium-browser %U\nStartupWMClass=chromium-browser\n[Desktop Action a]\nExec=x\n").unwrap();
++        assert_eq!((o.id.as_str(), o.name.as_str(), o.argv.len()), ("linux.app.chromium", "Chromium", 1));
++        assert!(o.ids.contains(&"chromium-browser".to_string()) && free(&o.id));
++        let top = other("htop", "[Desktop Entry]\nType=Application\nName=htop\nExec=htop\nTerminal=true\n").unwrap();
++        assert_eq!(top.argv, ["kgx", "--", "htop"]);
++        assert!(other("x", "[Desktop Entry]\nType=Application\nNoDisplay=true\nExec=x\n").is_none());
++        assert!(other("org.gnome.Console", "[Desktop Entry]\nType=Application\nExec=kgx\n").is_none());
++        assert!(other("waydroid.com.a", "[Desktop Entry]\nType=Application\nExec=a\n").is_none());
++    }
++}
+diff --git a/shell/src/system.rs b/shell/src/system.rs
+index 77968c8..0d7a9d8 100644
+--- a/shell/src/system.rs
++++ b/shell/src/system.rs
+@@ -915,8 +915,13 @@ pub fn radio(kind: &str, on: bool) {
+         }
+         "wwan" => {
+             std::thread::spawn(move || {
+-                run("nmcli", &["radio", "wwan", if on { "on" } else { "off" }]);
+-                if on {
++                // off is the data connection only: with the radio off there
++                // are no calls either
++                run("nmcli", &["radio", "wwan", "on"]);
++                run("nmcli", &["connection", "modify", "Mobile data", "connection.autoconnect", if on { "yes" } else { "no" }]);
++                if !on {
++                    run("nmcli", &["connection", "down", "Mobile data"]);
++                } else {
+                     // the mobile connection with the operator's APN, made once
+                     crate::modem::ensure_data_connection();
+                     run("nmcli", &["connection", "up", "Mobile data"]);
+diff --git a/shell/src/wl.rs b/shell/src/wl.rs
+index e974291..e99d485 100644
+--- a/shell/src/wl.rs
++++ b/shell/src/wl.rs
+@@ -69,8 +69,16 @@ use smithay::wayland::socket::ListeningSocketSource;
+ /// The shell imports app buffers as GPU textures (set by ToWl::Gpu)
+ static GPU: AtomicBool = AtomicBool::new(false);
+ 
+-/// Logical size of the screen (the shell's 360x640 points at scale 2)
+-pub const SCALE: i32 = 2;
++/// Screen pixels in one point, as whole a number as apps can be told: 2 on the
++/// Lumia (720 pixels wide), 3 on a 1080 one. Apps drew at 2 there and were
++/// stretched, not sharp
++pub fn scale() -> i32 {
++    static S: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
++    *S.get_or_init(|| {
++        let v = std::env::var("CHEIP_SCALE_BASE").or_else(|_| std::env::var("SLINT_SCALE_FACTOR")).ok().and_then(|v| v.parse::<f32>().ok());
++        v.map(|v| (v.round() as i32).clamp(1, 4)).unwrap_or(2)
++    })
++}
+ 
+ /// One surface of a window on the GPU path, in window points
+ pub struct Layer {
+@@ -291,6 +299,15 @@ struct Win {
+     /// window (shown and touched) until it closes, then the one under it
+     /// comes back (Flare's error dialog took every touch, unseen)
+     under: Vec<ToplevelSurface>,
++    /// A program made for a computer, wider than the phone: it is given this
++    /// many times the room and drawn that much smaller, all of it to see and
++    /// to touch. 1 for apps that fit
++    zoom: f64,
++}
++
++/// Room for a window, in its own points
++fn room(size: (i32, i32), zoom: f64) -> (i32, i32) {
++    ((size.0 as f64 * zoom).round() as i32, (size.1 as f64 * zoom).round() as i32)
+ }
+ 
+ impl Win {
+@@ -323,6 +340,8 @@ struct State {
+     popups: Vec<(PopupSurface, u32)>,
+     next_id: u32,
+     shown: Option<u32>,
++    /// the height with no keyboard over it
++    tall: i32,
+     size: (i32, i32),
+     ui: Box<dyn Fn(ToUi) + Send>,
+     taken: Arc<AtomicBool>,
+@@ -517,6 +536,9 @@ impl CompositorHandler for State {
+                 self.output.enter(&root);
+             }
+         }
++        if surface == &root {
++            self.fit(&root);
++        }
+         // Android has drawn a whole frame: its windows in their order
+         if surface == &root {
+             self.wins.sort_by_key(|w| w.drawn);
+@@ -546,6 +568,7 @@ impl XdgShellHandler for State {
+     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+         // Phone windows: always the whole app area, no decorations
+         let (w, h) = self.size;
++        let (w0, h0) = (w, h);
+         surface.with_pending_state(|s| {
+             s.states.set(xdg_toplevel::State::Activated);
+             s.states.set(xdg_toplevel::State::Maximized);
+@@ -556,6 +579,9 @@ impl XdgShellHandler for State {
+         if let Some(parent) = surface.parent() {
+             if let Some(w) = self.wins.iter_mut().find(|w| w.top.wl_surface() == &parent) {
+                 self.output.enter(surface.wl_surface());
++                let dialog_room = room((w0, h0), w.zoom);
++                surface.with_pending_state(|s| s.size = Some(dialog_room.into()));
++                surface.send_pending_configure();
+                 let old = std::mem::replace(&mut w.top, surface);
+                 w.under.push(old);
+                 w.dirty = true;
+@@ -585,7 +611,7 @@ impl XdgShellHandler for State {
+                 k.set_focus(self, Some(surface.wl_surface().clone()), SERIAL_COUNTER.next_serial());
+             }
+         }
+-        self.wins.push(Win { id, top: surface, app_id: app_id.clone(), title: String::new(), dirty: true, drawn: 0, under: Vec::new() });
++        self.wins.push(Win { id, top: surface, app_id: app_id.clone(), title: String::new(), dirty: true, drawn: 0, under: Vec::new(), zoom: 1.0 });
+         (self.ui)(ToUi::Opened { id, app_id, title: String::new() });
+     }
+     fn app_id_changed(&mut self, surface: ToplevelSurface) {
+@@ -996,7 +1022,7 @@ fn debug_tree(surface: &WlSurface, off: Point<i32, Logical>) {
+ 
+ /// Draw a surface tree into `out` (RGBA, ow x oh pixels) at `at` (points),
+ /// bottom surface first: upward is the drawing order (downward, top first, is for hit tests)
+-fn paint_tree(surface: &WlSurface, at: Point<i32, Logical>, out: &mut [u8], ow: i32, oh: i32) {
++fn paint_tree(surface: &WlSurface, at: Point<i32, Logical>, zoom: f32, out: &mut [u8], ow: i32, oh: i32) {
+     with_surface_tree_upward(
+         surface,
+         at,
+@@ -1040,12 +1066,13 @@ fn paint_tree(surface: &WlSurface, at: Point<i32, Logical>, out: &mut [u8], ow:
+                     }
+                 }
+             };
+-            // Buffer pixels to screen pixels: the screen is SCALE pixels per
++            // Buffer pixels to screen pixels: the screen is scale() pixels per
+             // point; the size in points comes from the viewport or the scale
+             let (pw, ph) = surface_points(states, px.w, px.h, px.scale);
+-            let (dx, dy) = (loc.x * SCALE, loc.y * SCALE);
+-            let dw = (pw * SCALE as f32) as i32;
+-            let dh = (ph * SCALE as f32) as i32;
++            let k = scale() as f32 / zoom;
++            let (dx, dy) = ((loc.x as f32 * k) as i32, (loc.y as f32 * k) as i32);
++            let dw = (pw * k).round() as i32;
++            let dh = (ph * k).round() as i32;
+             let (kx, ky) = (dw.max(1) as f32 / px.w as f32, dh.max(1) as f32 / px.h as f32);
+             // One buffer pixel per screen pixel (a browser at scale 2, or with
+             // a viewport): whole rows at once, no per-pixel scaling maths
+@@ -1091,6 +1118,36 @@ fn paint_tree(surface: &WlSurface, at: Point<i32, Logical>, out: &mut [u8], ow:
+ }
+ 
+ impl State {
++    fn zoom(&self, id: u32) -> f64 {
++        self.wins.iter().find(|w| w.id == id).map_or(1.0, |w| w.zoom)
++    }
++
++    /// A window that says it cannot be this narrow, or came back wider than it
++    /// was asked to be, gets the room it needs (Win::zoom)
++    fn fit(&mut self, root: &WlSurface) {
++        let (size, tall) = (self.size, self.tall);
++        let Some(w) = self.wins.iter_mut().find(|w| !w.android() && w.top.wl_surface() == root) else { return };
++        let (min, is, answered) = with_states(root, |s| {
++            let (min, geometry) = {
++                let mut g = s.cached_state.get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
++                (g.current().min_size, g.current().geometry)
++            };
++            let is = geometry.map(|g| (g.size.w, g.size.h)).or_else(|| shown_size(s).map(|(w, h)| (w as i32, h as i32)));
++            let answered = s.data_map.get::<XdgToplevelSurfaceData>().and_then(|d| d.lock().ok().and_then(|d| d.current.size));
++            (min, is, answered)
++        });
++        // a picture from before the last change of size says nothing
++        let Some(is) = is.filter(|_| answered == Some(room(size, w.zoom).into())) else { return };
++        let need = (min.w.max(is.0) as f64 / size.0.max(1) as f64).max(min.h as f64 / tall.max(1) as f64).clamp(1.0, 4.0);
++        if need > w.zoom + 0.01 {
++            w.zoom = need;
++            w.dirty = true;
++            let to = room(size, need);
++            w.top.with_pending_state(|s| s.size = Some(to.into()));
++            w.top.send_pending_configure();
++        }
++    }
++
+     /// The windows drawn for window `id`, bottom first (places in `wins`).
+     /// One, but for Android: it has a single screen, and what it shows over
+     /// an app (the question before an install, the page of its settings where
+@@ -1228,7 +1285,7 @@ impl State {
+             self.awaiting = Some((id, Instant::now(), sent));
+             return;
+         }
+-        let (ow, oh) = (self.size.0 * SCALE, self.size.1 * SCALE);
++        let (ow, oh) = (self.size.0 * scale(), self.size.1 * scale());
+         // drawn straight into the buffer the shell's image takes: no copy on
+         // the UI side
+         let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(ow as u32, oh as u32);
+@@ -1238,7 +1295,7 @@ impl State {
+             if debug {
+                 debug_tree(&surf, Point::from((-at.x, -at.y)));
+             }
+-            paint_tree(&surf, at, out, ow, oh);
++            paint_tree(&surf, at, self.zoom(id) as f32, out, ow, oh);
+         }
+         self.taken.store(false, Ordering::Release);
+         (self.ui)(ToUi::Frame { id, buf });
+@@ -1270,6 +1327,7 @@ impl State {
+         if roots.is_empty() {
+             return false;
+         }
++        let z = self.zoom(id) as f32;
+         // surfaces in drawing order (bottom first, as in paint_tree) with their place
+         let list: Vec<(WlSurface, Point<i32, Logical>)> = roots.iter().flat_map(|(root, at)| surfaces(root, *at)).collect();
+         let mut layers = Vec::new();
+@@ -1338,7 +1396,7 @@ impl State {
+                 LayerContent::Shm { damage, .. } if !damage.is_empty() => changed = true,
+                 _ => {}
+             }
+-            let layer = Layer { key, x: loc.x as f32, y: loc.y as f32, w: lw, h: lh, content };
++            let layer = Layer { key, x: loc.x as f32 / z, y: loc.y as f32 / z, w: lw / z, h: lh / z, content };
+             layout.push((layer.key, layer.x, layer.y, layer.w, layer.h));
+             layers.push(layer);
+         }
+@@ -1372,7 +1430,7 @@ impl State {
+         };
+         let Some(w) = top else { return positioner.get_geometry() };
+         let off = geometry_offset(&w.top);
+-        let target = Rectangle::new((off.x - ploc.x, off.y - ploc.y).into(), (self.size.0, self.size.1).into());
++        let target = Rectangle::new((off.x - ploc.x, off.y - ploc.y).into(), room(self.size, w.zoom).into());
+         positioner.get_unconstrained_geometry(target)
+     }
+ 
+@@ -1438,6 +1496,8 @@ impl State {
+             }
+             ToWl::Touch { id, kind, slot, x, y, time: t } => {
+                 let Some(touch) = self.seat.get_touch() else { return };
++                let z = self.zoom(id);
++                let (x, y) = (x * z, y * z);
+                 let loc: Point<f64, Logical> = (x, y).into();
+                 if kind == 1 && self.touch_focus.len() > 1 {
+                     self.moves.retain(|m| m.0 != slot);
+@@ -1506,9 +1566,22 @@ impl State {
+                 }
+             }
+             ToWl::Size { w, h } => {
++                // turned, or the first size: apps hear how big the screen is
++                // (the X server takes its size from here). Shorter with the
++                // same width is the keyboard: the screen did not change
++                if w != self.size.0 || h > self.tall {
++                    self.tall = h;
++                    let mode = Mode { size: (w * scale(), h * scale()).into(), refresh: 60_000 };
++                    self.output.change_current_state(Some(mode), None, None, None);
++                    self.output.set_preferred(mode);
++                    for win in self.wins.iter_mut() {
++                        win.zoom = 1.0;
++                    }
++                }
+                 self.size = (w, h);
+                 for win in &self.wins {
+-                    win.top.with_pending_state(|s| s.size = Some((w, h).into()));
++                    let to = room((w, h), win.zoom);
++                    win.top.with_pending_state(|s| s.size = Some(to.into()));
+                     win.top.send_pending_configure();
+                 }
+             }
+@@ -1782,8 +1855,8 @@ pub fn start(ui: impl Fn(ToUi) + Send + 'static) -> Option<Handle> {
+                 "cheip".into(),
+                 PhysicalProperties { size: (62, 110).into(), subpixel: Subpixel::Unknown, make: "Cheip".into(), model: "Phone".into() },
+             );
+-            let mode = Mode { size: (360 * SCALE, 640 * SCALE).into(), refresh: 60_000 };
+-            output.change_current_state(Some(mode), Some(Transform::Normal), Some(Scale::Integer(SCALE)), Some((0, 0).into()));
++            let mode = Mode { size: (360 * scale(), 640 * scale()).into(), refresh: 60_000 };
++            output.change_current_state(Some(mode), Some(Transform::Normal), Some(Scale::Integer(scale())), Some((0, 0).into()));
+             output.set_preferred(mode);
+             let _ = output.create_global::<State>(&dh);
+             let mut dmabuf = DmabufState::new();
+@@ -1811,6 +1884,7 @@ pub fn start(ui: impl Fn(ToUi) + Send + 'static) -> Option<Handle> {
+                 popups: Vec::new(),
+                 next_id: 0,
+                 shown: None,
++                tall: 612,
+                 size: (360, 612),
+                 ui: Box::new(ui),
+                 taken: taken2,
+diff --git a/system/cheip-helper b/system/cheip-helper
+index f13fdfc..f8973db 100755
+--- a/system/cheip-helper
++++ b/system/cheip-helper
+@@ -384,7 +384,7 @@ case "${1:-}" in
+ 				;;
+ 			stop) rc-service waydroid-container stop ;;
+ 			setup)
+-				# Android for the apps (LineageOS for Waydroid, ARM, no Google
++				# Android for the apps (LineageOS for Waydroid, ARM, with Google's
+ 				# apps): download once in the background, log in /run for the
+ 				# progress shown in Settings. Apps open in their own windows
+ 				P=/run/cheip-android-setup
+@@ -406,7 +406,7 @@ case "${1:-}" in
+ 					rc=0
+ 					for kind in system vendor; do
+ 						case $kind in
+-							system) J=https://ota.waydro.id/system/lineage/$A/VANILLA.json ;;
++							system) J=https://ota.waydro.id/system/lineage/$A/GAPPS.json ;;
+ 							vendor) J=https://ota.waydro.id/vendor/$A/MAINLINE.json ;;
+ 						esac
+ 						[ -s $I/$kind.img ] && [ -e $C/$kind.done ] && continue
+@@ -703,7 +703,20 @@ case "${1:-}" in
+ 				apk del android-translation-layer >> $L 2>&1
+ 				sed -i '/^@cheip-bridge /d' $F
+ 				;;
+-			*) echo "uso: bridge add|del" >&2; exit 2 ;;
++			microg)
++				# microG, from its own repository: these files and no others
++				D=/var/lib/cheip/microg; mkdir -p $D; chmod 755 $D
++				while read -r pkg file sum; do
++					[ -s $D/$pkg.apk ] && continue
++					wget -q -T 30 -O $D/$pkg.part "https://microg.org/fdroid/repo/$file" >> $L 2>&1 && [ "$(sha256sum < $D/$pkg.part | cut -c1-64)" = $sum ] || { rm -f $D/$pkg.part; echo "$pkg: no download" >> $L; exit 1; }
++					chmod 644 $D/$pkg.part; mv $D/$pkg.part $D/$pkg.apk
++				done <<-'EOF'
++				com.google.android.gsf com.google.android.gsf-8.apk 86891b174301f06a1c84187b545a0a2a57044c6b768f3e84e865908743349692
++				com.android.vending com.android.vending-85222538.apk 8d4cd000ea32321e6a26f5aa81781d38f9a245420a46061122564b7d284fc82e
++				com.google.android.gms com.google.android.gms-252432038.apk 9538d04e2a9dec0d4bc6bf1fdc6f10fa1d538633b5c2bef828f4225ab3fe2390
++				EOF
++				;;
++			*) echo "uso: bridge add|del|microg" >&2; exit 2 ;;
+ 		esac
+ 		;;
+ 	usb)
