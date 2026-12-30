@@ -7,8 +7,8 @@ rm -rf "$W"; mkdir -p "$W/rd/bin" "$W/rd/usr/lib/firmware"
 
 cp "$B/bb/busybox.static" "$W/rd/bin/busybox"; ln -s busybox "$W/rd/bin/sh"
 make -s -C "$B/linux" ARCH=arm64 LLVM=1 headers
-clang --target=aarch64-linux-gnu -Os -Wall -Wno-unused-result -static -nostdlib -fuse-ld=lld -isystem "$B/linux/usr/include" -include "$B/linux/tools/include/nolibc/nolibc.h" -o "$W/rd/bin/guard" "$F/guard.c"
-install -m755 "$F/init" "$W/rd/init"; ln -s usr/lib "$W/rd/lib"; cp -r "$F/extra" "$W/rd/extra"; chmod 755 "$W/rd/extra/etc/local.d/"*
+for p in guard cores; do clang --target=aarch64-linux-gnu -Os -Wall -Wno-unused-result -static -nostdlib -fuse-ld=lld -isystem "$B/linux/usr/include" -include "$B/linux/tools/include/nolibc/nolibc.h" -o "$W/rd/bin/$p" "$F/$p.c"; done
+install -m755 "$F/init" "$W/rd/init"; ln -s usr/lib "$W/rd/lib"; cp -r "$F/extra" "$W/rd/extra"; install -Dm644 "$B/linux/drivers/input/touchscreen/ft8756.ko" "$W/rd/extra/usr/lib/cheip/ft8756.ko"; llvm-strip -g "$W/rd/extra/usr/lib/cheip/ft8756.ko"; chmod 755 "$W/rd/extra/etc/local.d/"*
 mkdir -p "$W"/rd/{proc,sys,dev}; mknod "$W/rd/dev/console" c 5 1; mknod "$W/rd/dev/null" c 1 3
 cp "$FW"/focaltech_ts_fw_huaxing.bin* "$W/rd/usr/lib/firmware/" # the touch driver asks for it at once
 (cd "$W/rd" && find . | cpio -o -H newc -R 0:0 --quiet | gzip -9) > "$W/ramdisk.gz"
@@ -37,7 +37,7 @@ mkdir -p "$W/py/gki"; echo "def generate_gki_certificate(*a, **k): raise NotImpl
 PYTHONPATH=$W/py mkbootimg --header_version 2 --pagesize 4096 --base 0 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --tags_offset 0x100 --dtb_offset 0x1f00000 \
   --os_version 99.87.36 --os_patch_level 2099-12 \
   --kernel "$A/Image.gz" --ramdisk "$W/ramdisk.gz" --dtb "$W/board.dtb" --recovery_dtbo "$W/dtbo.img" \
-  --cmdline "console=tty0 loglevel=5 panic=15 watchdog.open_timeout=60 deferred_probe_timeout=-1 hold_sync_state initcall_debug log_buf_len=1M printk.devkmsg=on pstore.compress=none pstore.kmsg_bytes=1500000 consoleblank=0 clk_ignore_unused pd_ignore_unused" -o "$B/recovery.img"
+  --cmdline "console=tty0 loglevel=5 panic=15 watchdog.open_timeout=60 deferred_probe_timeout=-1 hold_sync_state cpuidle.off=1 cpufreq.default_governor=userspace ftrace_dump_on_oops trace_buf_size=8k trace_event=sched:sched_switch,irq:irq_handler_entry,workqueue:workqueue_execute_start,power:cpu_frequency,rpmh:*,regulator:* initcall_debug log_buf_len=1M printk.devkmsg=on pstore.compress=none pstore.kmsg_bytes=1500000 consoleblank=0 clk_ignore_unused pd_ignore_unused" -o "$B/recovery.img"
 [ "$(stat -c %s "$B/recovery.img")" -le 134217728 ] || { echo "recovery.img is over 128 MB"; exit 1; }
 
 [ "$2" = recovery ] && exit 0

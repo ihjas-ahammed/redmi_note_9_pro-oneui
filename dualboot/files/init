@@ -24,9 +24,7 @@ fail() {
   serial & sleep 300; reboot -f
 }
 
-# no deep sleep for idle CPU cores, as in One UI (lpm_levels.sleep_disabled=1)
-for f in /sys/devices/system/cpu/cpu*/cpuidle/state[1-9]/disable; do echo 1 > $f; done 2>/dev/null
-
+cores & # names the first CPU core that stops, see cores.c
 # the way back to One UI, see guard.c; "back" comes from the kernel's command line
 guard "${back:-600}" &
 
@@ -40,6 +38,8 @@ done
 sleep 1; lock
 [ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
 say "storage locked, loading"
+echo "<4>cpu speed: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr "\n" " ") sleep: $(cat /sys/devices/system/cpu/cpuidle/current_driver)" > /dev/kmsg
+grep -E "System RAM|reserved" /proc/iomem | while read -r l; do echo "<4>ram: $l" > /dev/kmsg; done
 mount -t debugfs none /sys/kernel/debug; cut -c1-150 /sys/kernel/debug/devices_deferred | while read -r l; do echo "<4>waiting: $l" > /dev/kmsg; done
 
 mkdir -p /data /ram /lower /new
@@ -50,6 +50,7 @@ mount -t tmpfs -o size=75% none /ram
 cp /data/cheip/root.sqfs /ram/root.sqfs || fail "copy failed"
 want=$(cut -d' ' -f1 /data/cheip/root.sha256); got=$(sha256sum /ram/root.sqfs | cut -d' ' -f1)
 umount /data || fail "userdata is still in use"
+for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo on > $f; done # no power saving yet, see chips.start
 [ "$want" = "$got" ] || fail "the image is damaged"
 
 mkdir -p /ram/up /ram/work

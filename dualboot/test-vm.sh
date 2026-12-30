@@ -1,7 +1,7 @@
 #!/bin/bash
-# [TRY=time|freeze] test-vm.sh BUILD [seconds]: starts recovery.img's kernel and ramdisk in QEMU with a made-up phone disk, then checks that the
+# [TRY=time|freeze|core] test-vm.sh BUILD [seconds]: starts recovery.img's kernel and ramdisk in QEMU with a made-up phone disk, then checks that the
 # disk did not change by one byte. It also checks one way back to One UI: hold Volume Up to stay, then
-# hold Power (no TRY); the time limit (time); the watchdog, with guard killed (freeze). All in BUILD/vm/. The real screen, touch, Wi-Fi and dtbo need the phone.
+# hold Power (no TRY); the time limit (time); the watchdog, with guard killed (freeze); a CPU core that stops (core). All in BUILD/vm/. The real screen, touch, Wi-Fi and dtbo need the phone.
 set -e
 B=$(cd "$1" && pwd); T=${2:-150}; V=$B/vm/${TRY:-power}; P=$B/linux/arch/arm64/boot
 rm -rf "$V"; mkdir -p "$V/files/cheip" "$V/files/media"
@@ -21,6 +21,7 @@ gunzip < "$V/boot/kernel" > "$V/boot/Image"; printf '\0\0\10\0\0\0\0\0' | dd of=
 rm -rf "$V/x"; mkdir -p "$V/x/extra/etc/local.d"
 cat > "$V/x/extra/etc/local.d/vm.start" <<'X'
 #!/bin/sh
+[ "@TRY@" != core ] || ( sleep 5; echo "<2>core 2 blocked" > /dev/kmsg; taskset 4 chrt -f 50 sh -c "while :; do :; done" ) &
 [ "@TRY@" != freeze ] || ( sleep 5; echo "guard killed at $(cut -d. -f1 /proc/uptime) s" > /dev/ttyAMA0; killall -9 guard ) &
 ( sleep 45; echo "=== shell log"; tail -n 60 /var/log/cheip-shell.log; echo "=== programs"; ps -o pid,user,rss,args | grep -v '\[' | cut -c1-120
   echo "=== guard"; dmesg | grep guard:; echo "=== memory"; free -m; echo "=== disks"; for d in /dev/vd*; do echo "$d ro=$(blockdev --getro $d)"; done; dmesg | tail -n 15; sleep 45; echo "=== chips"; dmesg | grep "chips[:|]"; echo "=== calls $(dmesg | grep -c "calling .*init")"; sysctl kernel.panic; echo "=== end" ) > /dev/ttyAMA0 2>&1 &
@@ -44,7 +45,7 @@ grep -q "CUT OFF" "$V/cut.log" || { echo "could not prepare the disk"; exit 1; }
 before=$(sha256sum < "$V/disk.img")
 rm -f "$V/mon"
 timeout $((T + 30)) qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 4G -display none -serial "file:$V/log" \
-  -kernel "$V/boot/Image" -initrd "$V/boot/ramdisk" -append "console=tty0 console=ttyAMA0 panic=15 watchdog.open_timeout=60 deferred_probe_timeout=-1 hold_sync_state initcall_debug log_buf_len=1M printk.devkmsg=on loglevel=6 back=$([ "$TRY" = freeze ] && echo 600 || echo 60)" \
+  -kernel "$V/boot/Image" -initrd "$V/boot/ramdisk" -append "console=tty0 console=ttyAMA0 panic=15 watchdog.open_timeout=60 deferred_probe_timeout=-1 hold_sync_state cpuidle.off=1 ftrace_dump_on_oops trace_buf_size=8k trace_event=sched:sched_switch,irq:irq_handler_entry,workqueue:workqueue_execute_start,power:cpu_frequency,rpmh:*,regulator:* initcall_debug log_buf_len=1M printk.devkmsg=on loglevel=6 back=$([ "${TRY:-time}" != time ] && echo 600 || echo 60)" \
   -drive "file=$V/disk.img,format=raw,if=none,id=d" -device virtio-blk-pci,drive=d \
   -device virtio-gpu-pci,xres=1080,yres=2400 -device virtio-tablet-pci -device virtio-keyboard-pci -device i6300esb -action watchdog=reset -qmp "unix:$V/mon,server,nowait" -no-reboot &
 mkdir "$V/shots"

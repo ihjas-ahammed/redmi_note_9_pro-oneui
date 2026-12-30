@@ -18,18 +18,21 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next
 restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything), `pmsg-ramoops-0` always (warnings).
 
-**Now testing** (four real starts on 2026-12-30: fastboot; panic; freeze at "Starting local"; no storage, then a freeze. Screen and start-up work)
-- All freezes began about 12 s after the start, even when only the ramdisk ran. That is when Linux gives up waiting for missing drivers
-  (`deferred_probe_timeout`, 10 s) and lets chips drop the power they started with; after that the power controller (RPMh) stopped answering.
-  So `deferred_probe_timeout=-1` and `hold_sync_state` (`files/keep-start-power.patch`) keep it as the bootloader left it. Costs battery. Not proven yet.
-  Deep sleep of idle cores was not the cause: it was off in the fourth start. It stays off for now, as in One UI.
+**Now testing** (five real starts on 2026-12-30, the last three with a freeze. Screen, services and storage work)
+- About 10-12 s after the start a CPU core dies without a word, then others follow, even when only the ramdisk runs. Not the cause: deep sleep,
+  the modem, sound, camera and other modules, or chips dropping their power (`deferred_probe_timeout=-1`, `hold_sync_state` stay for now).
+- Main suspect: the touch driver. Its first two tries to load the firmware always failed, and each freeze came when the third one started.
+  Now a module, with fixes in `files/touch-fixes.patch` (it freed memory the wrong way), loaded last by `chips.start`.
+- Also held back until the interface has run for 90 s: CPU speed changes and storage power saving. CPU sleep is off (`cpuidle.off=1`).
+- `files/cores.c` finds the core that stops and crashes the kernel at once, so the log has the last things each core did.
+- plymouthd turns the kernel log off, so silence in an older log means nothing. `guard` turns it on again.
 - "userdata did not mount": One UI had been cut off while starting, so its last files were only in f2fs's journal, and the kernel crashed on
   `norecovery` then. Fixed by `files/read-after-hard-restart.patch`; `test-vm.sh` now starts from such a disk every time.
 - `files/extra/` is copied over the root at start, so small changes need only a new `recovery`, not a new `root.sqfs`.
 - The GPU is off (`&gpu` in the dts, `gpu-ui-off`): the CPU draws the interface.
 - `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 90 seconds and
-  writes each name to the log first; the USB link and, last, the deep sleep are in that list too.
-- Touch: `ft8756-spi` found the chip but could not start its firmware ("Chip ID mismatch"). Not solved.
+  writes each name to the log first; touch, CPU speed and storage power saving come first in that list, then the USB link.
+- Touch: `ft8756-spi` found the chip but could not start its firmware ("Chip ID mismatch"). A fix is in the patch above, not tried on the phone yet.
 
 **Back to OrangeFox:** write its saved image to `/dev/block/by-name/recovery` from One UI as root.
 

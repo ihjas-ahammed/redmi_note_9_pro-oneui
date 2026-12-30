@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
 
 	for (int tick = 0;; tick++) { // 4 a second
 		if (tick % 4 == 0) { find_inputs(); if (dog >= 0) write(dog, "1", 1); }
+		if (tick % 4 == 1) my_syscall3(__NR_syslog, 8, 0, 7); // plymouthd turns the kernel log off, turn it on again
 		if (tick % 8 == 0) say("guard: alive\n"); // shows in the log when a freeze began
 		power = held(KEY_POWER) ? power + 1 : 0;
 		up = held(KEY_VOLUMEUP) ? up + 1 : 0;

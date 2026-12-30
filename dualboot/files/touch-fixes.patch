@@ -1,0 +1,30 @@
+diff --git a/drivers/input/touchscreen/ft8756.c b/drivers/input/touchscreen/ft8756.c
+index bfda76331..f8f4afd5f 100644
+--- a/drivers/input/touchscreen/ft8756.c
++++ b/drivers/input/touchscreen/ft8756.c
+@@ -202,6 +202,7 @@ static int ft8756_spi_read(void *dev, const void *reg_buf, size_t reg_size, void
+         }
+         if ((rxBuf[3] & 0xA0) == 0) {
+             memcpy(val_buf, &rxBuf[dp], val_size);
++            crc = 0xFFFF;
+             if(txBuf[1] & DATA_CRC_EN) {
+                 for(j = 0; j < (txlen - dp - 2); j++) {
+                     crc ^= rxBuf[dp + j];
+@@ -430,7 +431,7 @@ static int ft8756_enter_boot(struct ft8756_ts *ts) {
+     ft8756_reset(ts);
+     mdelay(8);
+ 
+-    ret = regmap_write(ts->regmap, FT8756_CMD_START1, 0x0);
++    ret = regmap_write(ts->regmap, FT8756_CMD_START1, FT8756_CMD_START2);
+     if (ret)
+         goto exit;
+ 
+@@ -640,7 +641,7 @@ static void _ft8756_download_firmware(struct ft8756_ts *ts) {
+     goto exit;
+ 
+ release_fw:
+-	kfree(ts->fw_entry.data);
++	devm_kfree(ts->dev, ts->fw_entry.data);
+ 	ts->fw_entry.data = NULL;
+ 	ts->fw_entry.size = 0;
+ exit:
