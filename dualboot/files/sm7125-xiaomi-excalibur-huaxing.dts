@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Redmi Note 9 Pro Max: curtana, with the board ID its bootloader looks for. */
+
+/dts-v1/;
+
+#include "sm7125-xiaomi-curtana.dtsi"
+
+/ {
+	model = "Xiaomi Redmi Note 9 Pro Max (Huaxing)";
+	compatible = "xiaomi,miatoll", "xiaomi,excalibur", "qcom,sm7125";
+	qcom,board-id = <0x40022 1>;
+};
+
+&panel { compatible = "huaxing,ft8756"; };
+&touchscreen {
+	compatible = "focaltech,ft8756-spi";
+	firmware-name = "focaltech_ts_fw_huaxing.bin";
+};
+
+/*
+ * One UI keeps its crash log at the same address, as 2 MB dump + 2 MB pmsg. With our console log in the second half,
+ * One UI shows it after a failed start as /sys/fs/pstore/pmsg-ramoops-0.
+ */
+&pstore_mem {
+	/delete-property/ pmsg-size;
+	record-size = <0x200000>;
+	console-size = <0x200000>;
+};

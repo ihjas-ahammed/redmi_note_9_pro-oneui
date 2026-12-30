@@ -1,0 +1,53 @@
+#!/bin/sh
+# First program of the second system, from the recovery partition. It loads /data/cheip/root.sqfs into RAM and starts it.
+# Internal storage is locked read-only before anything else: nothing here or later may write to it.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc none /proc; mount -t sysfs none /sys; mount -t devtmpfs none /dev; mkdir -p /dev/pts; mount -t devpts none /dev/pts
+say() { echo "cheip: $*" > /dev/kmsg; echo "$*" > /dev/tty0; }
+
+lock() { # every disk and partition that is not made of RAM
+  for d in /sys/class/block/*; do d=${d##*/}; case $d in loop*|ram*|zram*) ;; *) blockdev --setro /dev/$d ;; esac; done
+}
+
+serial() { # a root shell on the USB cable, as a serial port
+  mount -t configfs none /sys/kernel/config 2>/dev/null
+  g=/sys/kernel/config/usb_gadget/rescue; mkdir -p $g || return
+  echo 0x1d6b > $g/idVendor; echo 0x0104 > $g/idProduct
+  mkdir -p $g/strings/0x409 $g/configs/c.1 $g/functions/acm.GS0; echo "Cheip rescue" > $g/strings/0x409/product
+  ln -s $g/functions/acm.GS0 $g/configs/c.1/; ls /sys/class/udc | head -n 1 > $g/UDC
+  while :; do setsid sh -i < /dev/ttyGS0 > /dev/ttyGS0 2>&1; sleep 1; done
+}
+
+fail() {
+  say "STOPPED: $*"; say "Back to One UI in 5 minutes, or hold Power. USB has a serial console."
+  serial & sleep 300; reboot -f
+}
+
+# storage can take a moment to appear
+data= i=0
+while [ -z "$data" ] && [ $i -lt 30 ]; do
+  for u in /sys/class/block/*/uevent; do grep -qx PARTNAME=userdata $u && data=/dev/$(sed -n 's/^DEVNAME=//p' $u); done
+  [ -n "$data" ] || { sleep 1; i=$((i + 1)); }
+done
+[ -n "$data" ] || fail "no userdata partition"
+sleep 1; lock
+[ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
+say "storage locked, loading"
+
+mkdir -p /data /ram /lower /new
+# norecovery: do not even replay the journal
+mount -t f2fs -o ro,norecovery $data /data || fail "userdata did not mount"
+[ -s /data/cheip/root.sqfs ] || fail "no /data/cheip/root.sqfs"
+mount -t tmpfs -o size=75% none /ram
+cp /data/cheip/root.sqfs /ram/root.sqfs || fail "copy failed"
+want=$(cut -d' ' -f1 /data/cheip/root.sha256); got=$(sha256sum /ram/root.sqfs | cut -d' ' -f1)
+umount /data || fail "userdata is still in use"
+[ "$want" = "$got" ] || fail "the image is damaged"
+
+mkdir -p /ram/up /ram/work
+mount -t squashfs -o ro,loop /ram/root.sqfs /lower && mount -t overlay -o lowerdir=/lower,upperdir=/ram/up,workdir=/ram/work none /new || fail "root did not mount"
+say "starting Cheip OS"
+mount --move /dev /new/dev; mount --move /proc /new/proc; mount --move /sys /new/sys
+exec switch_root /new /sbin/init
+fail "no /sbin/init"

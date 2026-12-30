@@ -1,0 +1,10 @@
+#!/sbin/openrc-run
+description="Keeps internal storage read-only, also for partitions that appeared late"
+
+depend() { before udev localmount cheip-shell rmtfs; }
+
+start() {
+	ebegin "Locking internal storage"
+	for d in /sys/class/block/*; do d=${d##*/}; case $d in loop*|ram*|zram*) ;; *) blockdev --setro /dev/$d ;; esac; done
+	eend 0
+}

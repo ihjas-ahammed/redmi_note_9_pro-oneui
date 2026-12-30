@@ -1,0 +1,43 @@
+#!/bin/bash
+# pack.sh BUILD: BUILD has linux/ (compiled), img/ (after setup-root.sh) and bb/busybox.static. Makes recovery.img and root.sqfs.
+set -e
+B=$(cd "$1" && pwd); F=$(cd "$(dirname "$0")" && pwd)/files; A=$B/linux/arch/arm64/boot; W=$B/pack
+FW=$B/img/usr/lib/firmware
+rm -rf "$W"; mkdir -p "$W/rd/bin" "$W/rd/usr/lib/firmware"
+
+cp "$B/bb/busybox.static" "$W/rd/bin/busybox"; ln -s busybox "$W/rd/bin/sh"
+install -m755 "$F/init" "$W/rd/init"; ln -s usr/lib "$W/rd/lib"
+mkdir -p "$W"/rd/{proc,sys,dev}; mknod "$W/rd/dev/console" c 5 1; mknod "$W/rd/dev/null" c 1 3
+cp "$FW"/focaltech_ts_fw_huaxing.bin* "$W/rd/usr/lib/firmware/" # the touch driver asks for it at once
+(cd "$W/rd" && find . | cpio -o -H newc -R 0:0 --quiet | gzip -9) > "$W/ramdisk.gz"
+
+# The bootloader must find an overlay for this board in the recovery image, or it takes One UI's. This one changes nothing.
+cat > "$W/overlay.dts" <<'X'
+/dts-v1/;
+/plugin/;
+/ {
+	qcom,msm-id = <443 0>;
+	qcom,board-id = <0x40022 1>;
+	fragment@0 { target-path = "/"; __overlay__ { second-system = "1"; }; };
+};
+X
+dtc -q -@ -I dts -O dtb -o "$W/overlay.dtbo" "$W/overlay.dts"
+python3 - "$W/overlay.dtbo" "$W/dtbo.img" <<'P'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+head = struct.pack('>8I', 0xd7b7ab1e, 64 + len(d), 32, 32, 1, 32, 4096, 0)
+open(sys.argv[2], 'wb').write(head + struct.pack('>8I', len(d), 64, 0, 0, 0, 0, 0, 0) + d)
+P
+cp "$A/dts/qcom/sm7125-xiaomi-excalibur-huaxing.dtb" "$W/board.dtb"
+fdtoverlay -i "$W/board.dtb" -o "$W/merged.dtb" "$W/overlay.dtbo"
+
+mkbootimg --header_version 2 --pagesize 4096 --base 0 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --tags_offset 0x100 --dtb_offset 0x1f00000 \
+  --os_version 11.0.0 --os_patch_level 2099-12 \
+  --kernel "$A/Image.gz" --ramdisk "$W/ramdisk.gz" --dtb "$W/board.dtb" --recovery_dtbo "$W/dtbo.img" \
+  --cmdline "console=tty0 loglevel=5 panic=15 consoleblank=0 clk_ignore_unused pd_ignore_unused" -o "$B/recovery.img"
+[ "$(stat -c %s "$B/recovery.img")" -le 134217728 ] || { echo "recovery.img is over 128 MB"; exit 1; }
+
+rm -f "$B/root.sqfs"
+mksquashfs "$B/img" "$B/root.sqfs" -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -no-progress -e dev/* proc/* sys/* var/cache/apk/*
+(cd "$B" && sha256sum root.sqfs > root.sha256)
+ls -l "$B/recovery.img" "$B/root.sqfs"
