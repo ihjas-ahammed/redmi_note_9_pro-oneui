@@ -52,3 +52,7 @@
 		};
 	};
 };
+
+&pm6150l_wled {
+	default-brightness = <1072>; /* of 4095: One UI's own start value */
+};

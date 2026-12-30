@@ -1,5 +1,5 @@
 #!/bin/sh
-# Once the interface had 90 seconds, switches on the phone's other chips one at a time. Each is named in the kernel log first,
+# Once the interface had 30 seconds, switches on the phone's other chips one at a time. Each is named in the kernel log first,
 # which One UI can read after a crash: the last name is the one that froze the phone.
 say() { echo "<3>chips: $*" > /dev/kmsg; }
 log() { sed 's/^/<4>chips| /' | cut -c1-300 | while read -r l; do echo "$l" > /dev/kmsg; done; }
@@ -10,7 +10,7 @@ speed() { for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do 
 storage() { for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo auto > $f; done; }
 modem() { touch /run/modem-ok; rc-service rmtfs start; sleep 15; }
 (
-  sleep 90
+  sleep 30
   say "status"; tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; free -m | log
   try touch slow insmod /usr/lib/cheip/ft8756.ko
   try cpu-speed slow speed
