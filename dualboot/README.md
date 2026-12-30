@@ -18,7 +18,7 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 **Ways back to One UI** (`files/guard.c`, started before anything else)
 - Hold Power 5 seconds. If the software is dead, keep holding: after about 7 seconds the power chip restarts the phone by itself (seen working in
   fastboot, not yet with our kernel running).
-- Do nothing: it restarts after 10 minutes. **Hold Volume Up 3 seconds to stay.**
+- If Cheip does not come up: it restarts after 10 minutes. Once it ran well for a minute it stays by itself (or hold Volume Up 3 seconds).
 - A frozen kernel, or one that stops during start-up, is restarted by the watchdog after 30 to 90 seconds (tested in QEMU only).
 
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next

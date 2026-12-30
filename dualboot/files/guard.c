@@ -1,5 +1,6 @@
 // guard SECONDS: the way back to One UI. Started first by init and keeps running next to Cheip OS.
-// Restarts the phone when Power is held for 5 s, or after SECONDS unless Volume Up was held for 3 s before that.
+// Restarts the phone when Power is held for 5 s, or after SECONDS unless Volume Up was held for 3 s before that
+// or chips.start found that Cheip runs well (it makes /dev/usable). Power held works always.
 // Also feeds the watchdog: if the kernel or this program dies, the phone restarts by itself 30 s later.
 // A normal restart or power off gets 20 s (wifi-first.stop makes /dev/shutting-down), then the watchdog ends it too.
 // guard held KEY: exits with 0 if the key is down now.
@@ -52,6 +53,7 @@ int main(int argc, char **argv) {
 		power = held(KEY_POWER) ? power + 1 : 0;
 		up = held(KEY_VOLUMEUP) ? up + 1 : 0;
 		if (up == 12 && left) { left = 0; say("guard: staying\n"); }
+		if (left && tick % 4 == 2 && (note = open("usable", O_RDONLY)) >= 0) { close(note); left = 0; say("guard: it runs, staying\n"); }
 		if (down || (note = open("shutting-down", O_RDONLY)) >= 0) down++;
 		if (power >= 20 || down > 80 || (left && --left == 0)) break;
 		usleep(250000);

@@ -10,7 +10,8 @@ B=$(cd "$1" && pwd); T=${2:-150}; V=$B/vm/${TRY:-power}$NOIMG; P=$B/linux/arch/a
 rm -rf "$V"; mkdir -p "$V/files/cheip" "$V/files/media"
 cp "$B/root.sqfs" "$B/root.sha256" "$B/more.sqfs" "$B/more.sha256" "$V/files/cheip/"; echo "do not touch" > "$V/files/media/photo"
 mkdir "$V/files/cheip/wifi"; printf '[connection]\nid=Made up\ntype=wifi\n\n[wifi]\nmode=infrastructure\nssid=Made up\n\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=not-a-real-one\n' > "$V/files/cheip/wifi/1.nmconnection"
-[ -n "$NOIMG" ] || { truncate -s 300M "$V/ext4"; mkfs.ext4 -q "$V/ext4"; cp --sparse=never "$V/ext4" "$V/files/cheip/data.img"; rm "$V/ext4"; }
+# the file system starts smaller than its file, as after grow-img.sh
+[ -n "$NOIMG" ] || { truncate -s 300M "$V/ext4"; mkfs.ext4 -q "$V/ext4" 200M; cp --sparse=never "$V/ext4" "$V/files/cheip/data.img"; rm "$V/ext4"; }
 ssh-keygen -q -t ed25519 -N "" -f "$V/key"; mkdir "$V/files/cheip/remote"; cp "$V/key.pub" "$V/files/cheip/remote/authorized_keys"; echo "{}" > "$V/files/cheip/remote/tailscaled.state"
 [ -z "$DAMAGE" ] || printf x | dd of="$V/files/cheip/root.sqfs" bs=1 seek=5000000 conv=notrunc 2>/dev/null
 

@@ -28,6 +28,8 @@ cameras() {
   say "all done"
   dmesg | grep -E "ft8756.*(uses read|TOUCH)" | tail -n 4 | cut -d] -f2- | log
   tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; cat /sys/class/remoteproc/*/state | log; free -m | log
+  # the interface kept running for a minute, and the screen's touch chip is there: no restart by the time limit any more (guard.c)
+  p=$(pidof cheip-shell); sleep 60; [ -n "$p" ] && [ "$(pidof cheip-shell)" = "$p" ] && grep -q ft8756 /proc/interrupts && { touch /dev/usable; say "runs well"; }
   i=0; while [ $i -lt 9 ]; do i=$((i + 1))
     say "speed $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq | tr "\n" " ") gpu $(cat /sys/class/devfreq/*gpu*/cur_freq 2>/dev/null) touches $(grep ft8756 /proc/interrupts | tr -s " ")"
     say "wifi: $(nmcli -t -f TYPE,STATE device | tr "\n" " ") $(nmcli -t -f BSSID device wifi list --rescan no | wc -l) seen, $(nmcli -t -f TYPE connection show | grep -c wireless) saved, internet: $(nmcli -t networking connectivity)"
