@@ -67,8 +67,8 @@ more=; dev=$(use more.sqfs ro) && mkdir /more && mount -t squashfs -o ro $dev /m
 
 more_room() { # data.img was made bigger from One UI (grow-img.sh): the file system follows. Swap inside it, for when RAM and zram are full
   mount --bind /ram /lower/mnt; mount --bind /dev /lower/dev; mount --bind /proc /lower/proc
-  chroot /lower /usr/sbin/resize2fs $1 > /dev/kmsg 2>&1
-  umount /lower/proc /lower/dev /lower/mnt
+  mount --bind /extra /lower/media; chroot /lower /media/usr/lib/cheip/resize2fs $1 > /dev/kmsg 2>&1
+  umount /lower/media /lower/proc /lower/dev /lower/mnt
   [ "$(df -m /ram | awk 'END { print $2 }')" -gt 20000 ] || return
   [ "$(stat -c %s /ram/swap 2>/dev/null)" = 5368709120 ] || { rm -f /ram/swap; fallocate -l 5368709120 /ram/swap && chmod 600 /ram/swap && mkswap /ram/swap > /dev/kmsg; }
   swapon -p 1 /ram/swap; echo "<4>swap: $(tail -n +2 /proc/swaps | tr "\n" " ")" > /dev/kmsg

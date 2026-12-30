@@ -14,6 +14,7 @@ cameras() {
 /usr/libexec/cheip/miatoll-sim 2>&1 | log & # the modem runs since early-chips
 (
   try wifi modprobe ath10k_snoc
+  [ "$(nmcli radio wwan)" = enabled ] || nmcli radio wwan on # an earlier version of the mobile data switch turned the whole modem off, calls too
   try sound modprobe -a snd_soc_lpass_va_macro snd_soc_lpass_rx_macro snd_soc_lpass_tx_macro snd_soc_sm8250
   try speaker /usr/libexec/cheip/miatoll-sound
   try call-sound insmod /usr/lib/cheip/q6call.ko

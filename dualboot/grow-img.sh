@@ -2,13 +2,15 @@
 # Run as root in One UI: grow-img.sh GB. Makes data.img bigger at its end. What is in it stays where it is, and that is checked: its places on
 # the partition and all its bytes. Cheip's start then makes the file system as big (init, more_room). One UI never writes to the old part.
 D=/data/cheip; I=$D/data.img; T=/data/local/tmp/grow; B=/data/local/tmp/blocks; R=/dev/block/sda18; mkdir -p $T
-old=$(stat -c %s $I); new=$(($1 * 1073741824)); [ $new -gt $old ] || { echo "it has $old bytes already"; exit 1; }
-[ $(($(stat -f -c '%a * %S' /data))) -gt $((new - old + 10737418240)) ] || { echo "not enough room on the phone"; exit 1; }
-sum() { dd if=$I bs=4M count=$((old / 4194304)) 2>/dev/null | sha256sum | cut -c1-64; }
+# in MB: this shell counts to 2^31 only
+old=$(echo "$(stat -c %s $I) / 1048576" | bc); new=$(($1 * 1024)); [ $new -gt $old ] || { echo "it has $old MB already"; exit 1; }
+[ "$(stat -c %s $I)" = "$(echo "$old * 1048576" | bc)" ] || { echo "not a whole number of MB"; exit 1; }
+[ $(($(stat -f -c %a /data) / 256)) -gt $((new - old + 10240)) ] || { echo "not enough room on the phone"; exit 1; }
+sum() { dd if=$I bs=4M count=$((old / 4)) 2>/dev/null | sha256sum | cut -c1-64; }
 $B map $I > $T/before || exit 1; a=$(sum)
-fallocate -o $old -l $((new - old)) $I || exit 1; sync
+fallocate -o ${old}M -l $((new - old))M $I || exit 1; sync
 $B map $I > $T/after || exit 1; [ "$(sum)" = $a ] && echo "every old byte is the same" || { echo "OLD PART CHANGED"; exit 1; }
-n=$(wc -l < $T/before); s=$((old / 512))
+n=$(wc -l < $T/before); s=$((old * 2048))
 [ "$(head -n $((n - 1)) $T/before)" = "$(head -n $((n - 1)) $T/after)" ] && [ "$(sed -n ${n}p $T/before | cut -d' ' -f1,3)" = "$(sed -n ${n}p $T/after | cut -d' ' -f1,3)" ] && echo "the old part did not move" || { echo "OLD PART MOVED"; exit 1; }
 # the new part: a mark in the first and last block of every piece, read back from the partition itself
 while read at len from; do
