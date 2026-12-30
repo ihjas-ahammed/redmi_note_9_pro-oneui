@@ -24,9 +24,11 @@ restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything),
 **Now testing** (ten real starts on 2026-12-30. Wi-Fi, mobile data, the loudspeaker and the GPU work. Touch does not yet)
 - The early freezes most likely came from the touch driver: after each failed try it freed memory the wrong way. None since that was fixed.
 - Touch, all in `files/touch-fixes.patch`: the firmware is uploaded once and runs, and the chip sends an interrupt for each finger. But the 71-byte
-  read of the fingers got only `03 03 03...`, while short reads work. Cause not known; reads over 64 bytes go by DMA, shorter ones don't. The driver now tries
-  five ways (as before, through the FIFO, short reads, 1 MHz, longer with a search for the answer), at the start and with the first fingers, logs all
-  answers and uses the first with a right checksum.
+  read of the fingers got only `03 03 03...`, which seems to mean "not ready"; short reads work. Compared with OrangeFox's driver, the same: interrupt on the
+  falling edge, 62 bytes from register 1, checksum, layout (One UI's `fts_touch_point` shows it). Different: One UI's bus runs at 10 MHz, ours at 8. And the chip's
+  very first answer began at byte 4, not 7, with a right checksum, which both drivers throw away. So the driver now looks for the answer everywhere and
+  tries eight ways (`ft8756_ways`: without DMA, slower, 10 MHz, a pause after the command...), at the start and with the first fingers, logs all answers and
+  uses the first with a right checksum.
 - `init` loads touch about 3 s after the start and shows a green or red bar: TOUCH WORKS (a read had a right checksum) or NO TOUCH.
 - Wi-Fi: `wifi-copy.sh` runs on the phone and copies One UI's saved networks to `/data/cheip/wifi` (not encrypted, only root reads it); `init` gives
   them to NetworkManager. Run it again after adding a network in One UI.

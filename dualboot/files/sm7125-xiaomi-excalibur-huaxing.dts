@@ -103,6 +103,7 @@
 &touchscreen {
 	compatible = "focaltech,ft8756-spi";
 	firmware-name = "focaltech_ts_fw_huaxing.bin";
+	spi-max-frequency = <10000000>; /* like One UI; the driver itself starts with 8 MHz */
 };
 
 /*
