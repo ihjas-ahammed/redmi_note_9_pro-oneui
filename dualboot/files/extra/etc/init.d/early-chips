@@ -1,0 +1,8 @@
+#!/sbin/openrc-run
+description="Starts the modem and the sound chip at once: they need half a minute to find the network"
+depend() { after udev modules lock-storage; before rmtfs networkmanager cheip-shell; }
+start() {
+	echo "<3>chips: early: data link, modem, sound chip" > /dev/kmsg
+	modprobe -a ipa qcom_q6v5_pas
+	touch /run/modem-ok
+}

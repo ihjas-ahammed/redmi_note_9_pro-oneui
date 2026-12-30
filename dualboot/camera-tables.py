@@ -2,7 +2,9 @@
 """camera-tables.py BLOBS OUT: makes cam-<sensor>.bin for files/camera/miatoll_camera.c from the phone's
 /vendor/lib64/camera/com.qti.sensormodule.sunny_<sensor>.bin. The results hold Xiaomi's register lists, so they are not in git."""
 import struct, sys
-SENSORS = {'ov32a1q': (1, 2), 'gc8034': (0,)}  # which of the vendor's modes; the front's first is slower and needs 1249 registers more
+# which of the vendor's modes; the front's first is slower and needs 1249 registers more
+SENSORS = {'ov32a1q': (1, 2), 'gc8034': (0,), 's5kgw1': (1, 3)}
+CPHY = {'s5kgw1'}  # its lanes have three wires, where 7 symbols carry 16 bits
 
 def u(x): return struct.unpack(f'<{len(x) // 8}Q', x)
 def load(path):
@@ -26,7 +28,8 @@ for name, wanted in SENSORS.items():
         while fps > 31: fps /= 2; vts *= 2
         hts *= -(-(w + 16) // hts)  # sensors with several readouts per clock: a line must be longer than the picture
         rl = regs(s, r[19]); lists.append(rl)
-        modes.append(struct.pack('<5I2Q', w, h, hts, vts, len(rl), clock * 10 // lanes // 2, round(hts * vts * fps)))
+        symbols = clock * 10 // lanes * 7 // 16 if name in CPHY else clock * 10 // lanes
+        modes.append(struct.pack('<5I2Q', w, h, hts, vts, len(rl), symbols // 2, round(hts * vts * fps)))
         print(name, f'{w}x{h}', f'{fps:g} fps', lanes, 'lanes', f'{clock * 10 / lanes / 1e6:g} Mbit/s', len(rl), 'registers')
     last = max(k for k in s if s[k][0] == 'resolutionData'); after_modes = [k for k in sorted(s) if s[k][0] == 'regSetting']
     count = len(res) // 32; on, off = after_modes[count], after_modes[count + 1]

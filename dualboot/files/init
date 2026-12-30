@@ -1,13 +1,13 @@
 #!/bin/sh
-# First program of the second system, from the recovery partition. It loads /data/cheip/root.sqfs into RAM and starts it.
-# Internal storage is locked read-only before anything else: nothing here or later may write to it.
+# First program of the second system, from the recovery partition. It starts /data/cheip/root.sqfs and keeps changes in data.img.
+# Internal storage is locked read-only before anything else. The one thing written to is data.img's own blocks, see "storage" below.
 /bin/busybox --install -s /bin
 export PATH=/bin
 mount -t proc none /proc; mount -t sysfs none /sys; mount -t devtmpfs none /dev; mkdir -p /dev/pts; mount -t devpts none /dev/pts
 say() { echo "cheip: $*" > /dev/kmsg; echo "$*" > /dev/tty0; }
 
 lock() { # every disk and partition that is not made of RAM
-  for d in /sys/class/block/*; do d=${d##*/}; case $d in loop*|ram*|zram*) ;; *) blockdev --setro /dev/$d ;; esac; done
+  for d in /sys/class/block/*; do d=${d##*/}; case $d in loop*|ram*|zram*|dm-*) ;; *) blockdev --setro /dev/$d ;; esac; done
 }
 
 serial() { # a root shell on the USB cable, as a serial port
@@ -45,26 +45,42 @@ echo "<4>cpu speed: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_fr
 grep -E "System RAM|reserved" /proc/iomem | while read -r l; do echo "<4>ram: $l" > /dev/kmsg; done
 mount -t debugfs none /sys/kernel/debug; cut -c1-150 /sys/kernel/debug/devices_deferred | while read -r l; do echo "<4>waiting: $l" > /dev/kmsg; done
 
-mkdir -p /data /ram /lower /new
-# norecovery: do not even replay the journal
+mkdir -p /data /ram /lower /new /map /keep
+# Volume Down held now: start without the saved changes, as a way out if one of them breaks the start
+clean=; guard held 114 && clean="Volume Down was held"
+
+# storage: One UI's f2fs is only read, without replaying its journal. "blocks" notes where our files lie, then f2fs is closed and
+# each file becomes a block device of just its own blocks. So nothing here can write outside data.img, not even by a mistake in f2fs.
 mount -t f2fs -o ro,norecovery $data /data || fail "userdata did not mount"
-[ -s /data/cheip/root.sqfs ] || fail "no /data/cheip/root.sqfs"
-mount -t tmpfs -o size=75% none /ram
-cp /data/cheip/root.sqfs /ram/root.sqfs || fail "copy failed"
-want=$(cut -d' ' -f1 /data/cheip/root.sha256); got=$(sha256sum /ram/root.sqfs | cut -d' ' -f1)
-# a second file with more programs, see more.sh; without it, or if it is damaged, the first is enough
-more=
-if cp /data/cheip/more.sqfs /ram/ 2>/dev/null; then [ "$(cut -d' ' -f1 /data/cheip/more.sha256)" = "$(sha256sum /ram/more.sqfs | cut -d' ' -f1)" ] && more=/more || { say "more.sqfs is damaged, going on without it"; rm /ram/more.sqfs; }; fi
-mkdir /wifi; cp /data/cheip/wifi/* /wifi/ 2>/dev/null # the networks saved in One UI, see wifi-copy.sh
+D=/data/cheip; [ -s $D/root.sqfs ] || fail "no /data/cheip/root.sqfs"
+sample() { for i in 0 1 9 77 300 1111 5005 9999; do dd if=$1 bs=1M skip=$i count=1 2>/dev/null; done | sha256sum; }
+for f in root.sqfs more.sqfs data.img; do [ -s $D/$f ] && blocks map $D/$f > /map/$f && sample $D/$f > /map/$f.sum || rm -f /map/$f; done
+cp -r $D/wifi $D/remote /keep/ 2>/dev/null # One UI's networks, see wifi-copy.sh; the login for remote help, see remote.start
 umount /data || fail "userdata is still in use"
 for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo on > $f; done # no power saving yet, see chips.start
-[ "$want" = "$got" ] || fail "the image is damaged"
+use() { # use FILE ro|rw: prints the device, if it really holds the file
+  [ -s /map/$1 ] && dev=$(blocks open cheip-${1%.*} $2 $data < /map/$1) && [ "$(sample $dev)" = "$(cat /map/$1.sum)" ] && echo $dev
+}
+root=$(use root.sqfs ro) || fail "root.sqfs is not where it should be"
+mount -t squashfs -o ro $root /lower || fail "the system is damaged"
+more=; dev=$(use more.sqfs ro) && mkdir /more && mount -t squashfs -o ro $dev /more && more=/more || say "going on without more.sqfs"
 
+saved=
+if [ -z "$clean" ]; then
+  clean="no data.img"
+  if dev=$(use data.img rw); then
+    mount --bind /dev /lower/dev; chroot /lower /usr/bin/e2fsck -p $dev > /dev/kmsg 2>&1; e=$?
+    [ $e -lt 4 ] || { say "repairing saved changes"; chroot /lower /usr/bin/e2fsck -y $dev > /dev/kmsg 2>&1; e=$?; }
+    umount /lower/dev
+    [ $e -lt 4 ] && mount -t ext4 -o noatime,nodiscard $dev /ram && saved=1 || clean="data.img is damaged ($e)"
+  fi
+fi
+[ -n "$saved" ] || { say "$(printf '\033[1;43m NOT SAVING CHANGES: %s \033[0m' "$clean")"; mount -t tmpfs -o size=60% none /ram; }
 mkdir -p /ram/up /ram/work
-[ -z "$more" ] || { mkdir /more; mount -t squashfs -o ro,loop /ram/more.sqfs /more || more=; }
-mount -t squashfs -o ro,loop /ram/root.sqfs /lower && mount -t overlay -o lowerdir=${more:+$more:}/lower,upperdir=/ram/up,workdir=/ram/work none /new || fail "root did not mount"
+mount -t overlay -o lowerdir=${more:+$more:}/lower,upperdir=/ram/up,workdir=/ram/work none /new || fail "root did not mount"
 cp -a /extra/. /new/ # what we are trying out, without copying a new root.sqfs to the phone
-w=/new/etc/NetworkManager/system-connections; mkdir -p $w; cp /wifi/* $w/ 2>/dev/null; chown -R 0:0 $w; chmod 700 $w; chmod 600 $w/* 2>/dev/null
+w=/new/etc/NetworkManager/system-connections; mkdir -p $w; cp /keep/wifi/* $w/ 2>/dev/null; chown -R 0:0 $w; chmod 700 $w; chmod 600 $w/* 2>/dev/null
+[ ! -d /keep/remote ] || { mkdir -p /new/etc/cheip-remote; cp -n /keep/remote/* /new/etc/cheip-remote/; chmod -R go= /new/etc/cheip-remote; }
 say "starting Cheip OS"
 touch_state
 mount --move /dev /new/dev; mount --move /proc /new/proc; mount --move /sys /new/sys

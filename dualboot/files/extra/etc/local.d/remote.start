@@ -1,0 +1,15 @@
+#!/bin/sh
+# Remote help: this phone joins the owner's Tailscale by itself, and ssh answers there, with a key only. Both come from
+# /data/cheip/remote (tailscaled.state, authorized_keys); without them nothing starts. Not reachable from Wi-Fi or the internet.
+d=/etc/cheip-remote; [ -s $d/authorized_keys ] && [ -s $d/tailscaled.state ] || exit 0
+say() { echo "<3>remote: $*" > /dev/kmsg; }
+mkdir -p /root/.ssh /etc/dropbear; cp $d/authorized_keys /root/.ssh/; chmod -R go= /root /root/.ssh $d; chown -R 0:0 /root/.ssh $d
+dropbear -s -R -p 127.0.0.1:22
+(
+  # its login needs the right date, and this phone's clock starts in 1970
+  until [ "$(date +%Y)" -ge 2026 ]; do timeout 15 ntpd -n -q -p pool.ntp.org >/dev/null 2>&1 || sleep 1; done
+  say "clock $(date -u +%FT%TZ)"
+  while :; do tailscaled --tun=userspace-networking --statedir=$d --state=$d/tailscaled.state --socket=/run/tailscaled.sock > /var/log/tailscaled.log 2>&1; say "tailscaled ended, again"; sleep 3; done &
+  i=0; until tailscale --socket=/run/tailscaled.sock status >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 200 ] || break; sleep 1; done
+  say "$(tailscale --socket=/run/tailscaled.sock status 2>&1 | head -n 1 | cut -d" " -f2- | tr -s " ")"
+) &

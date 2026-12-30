@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+"""call-sound start|stop|watch: the sound of phone calls. The commands are those of One UI's kernel, in its order.
+start: the loudspeaker and the lower microphone run (as normal playback and recording), and the call is connected to both."""
+import os, struct, subprocess, sys, time
+MVM, CVS, CVP = 9, 10, 11
+RX, TX = 0x1004, 0xB037  # TERTIARY_MI2S_RX: loudspeaker. TX_CODEC_DMA_TX_3: microphones
+NAME = os.environ.get('CALL_NAME', '11C05000').encode()  # how the modem finds the session
+TX_TOPOLOGY, RX_TOPOLOGY = int(os.environ.get('TX_TOPOLOGY', '0x10F71'), 0), int(os.environ.get('RX_TOPOLOGY', '0x10F77'), 0)
+
+def log(*a): print(*a, flush=True)
+def send(service, opcode, session=0, payload=b'', must=True):
+    with open('/dev/q6call', 'r+b', buffering=0) as f:
+        try: f.write(struct.pack('<IIHH', service, opcode, session, 0) + payload + b'\0' * (-len(payload) % 4))
+        except OSError as e: status, port = e.strerror, 0
+        else: status, port = struct.unpack('<II', f.read(8))
+    log(f'service {service} {opcode:#x}: status {status} session {port:#x}')
+    if status and must: raise RuntimeError(f'{opcode:#x} failed')
+    return port
+def media(param, port, channels):  # tells the call processor what the port carries: 16 bit, 48 kHz
+    body = struct.pack('<IHHI32s', port, channels, 16, 48000, bytes([1, 2] if channels == 2 else [3]))
+    return struct.pack('<IIIIIIHH', 0, 0, 0, 12 + len(body), 0x1316E, param, len(body), 0) + body
+
+class Call:
+    def __init__(s): s.programs, s.undo = [], []
+    def start(s):
+        def mixer(name, value): subprocess.run(['amixer', '-q', '-c', '0', 'cset', f'name={name}', str(value)])
+        for n, v in (('TX DEC0 MUX', 'SWR_MIC'), ('TX SMIC MUX0', 'ADC0'), ('TX_AIF1_CAP Mixer DEC0', 1), ('ADC1_MIXER Switch', 1), ('ADC1 Switch', 1),
+                     ('MultiMedia3 Mixer TX_CODEC_DMA_TX_3', 1), ('TX_DEC0 Volume', 84), ('ADC1 Volume', 12)): mixer(n, v)
+        out = open('/var/log/call-sound-programs.log', 'w')
+        s.programs = [subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=out) for c in (
+            ['aplay', '-q', '-D', 'default', '-f', 'S16_LE', '-r', '48000', '-c', '2', '/dev/zero'],
+            ['arecord', '-q', '-D', 'hw:0,2', '-f', 'S16_LE', '-r', '48000', '-c', '1', '-t', 'raw', '/dev/null'])]
+        time.sleep(.4)
+        for p in s.programs: log(p.args[0], 'runs' if p.poll() is None else 'STOPPED, see /var/log/call-sound-programs.log')
+        name = NAME.ljust(20, b'\0')
+        mvm = send(MVM, 0x110FF, payload=name); s.undo.append((MVM, 0x1003C, mvm, b''))
+        cvs = send(CVS, 0x11140, payload=name, must=False)
+        if cvs: s.undo.append((CVS, 0x1003C, cvs, b''))
+        send(MVM, 0x11327, mvm, struct.pack('<I', 1))
+        cvp = send(CVP, 0x112BF, payload=struct.pack('<HHIHIIIH', 2, TX, TX_TOPOLOGY, RX, RX_TOPOLOGY, 0x1135E, 0x10F7C, 0xFFFF) + name)
+        s.undo.append((CVP, 0x1003C, cvp, b''))
+        for m in (media(0x13254, RX, 2), media(0x13253, TX, 1)): send(CVP, 0x1133D, cvp, m, must=False)
+        send(CVP, 0x13198, cvp, must=False)
+        send(CVP, 0x100C6, cvp); s.undo.append((CVP, 0x110E1, cvp, b''))
+        send(MVM, 0x1123E, mvm, struct.pack('<HH', cvp, 0)); s.undo.append((MVM, 0x1123F, mvm, struct.pack('<HH', cvp, 0)))
+        send(MVM, 0x11190, mvm); s.undo.append((MVM, 0x11192, mvm, b''))
+        log('call sound is on')
+    def stop(s):
+        for x in reversed(s.undo): send(*x, must=False)
+        for p in s.programs: p.terminate(); p.wait()
+        if s.programs: log('call sound is off')
+        s.undo, s.programs = [], []
+
+def in_call():
+    r = subprocess.run(['mmcli', '-m', 'any', '--voice-list-calls'], capture_output=True, text=True).stdout
+    return any(w in r for w in ('(active)', '(dialing)', '(ringing-out)', '(held)'))
+def watch():
+    call = None; bus = subprocess.Popen(['dbus-monitor', '--system', "type='signal',sender='org.freedesktop.ModemManager1',interface='org.freedesktop.ModemManager1.Call'",
+        "type='signal',sender='org.freedesktop.ModemManager1',interface='org.freedesktop.ModemManager1.Modem.Voice'"], stdout=subprocess.PIPE, text=True)
+    for line in bus.stdout:
+        if not line.startswith('signal'): continue
+        now = in_call()
+        if now and not call:
+            call = Call()
+            try: call.start()
+            except (RuntimeError, OSError) as e: log('call sound failed:', e); call.stop(); call = Call()  # one try a call
+        elif not now and call: call.stop(); call = None
+
+if __name__ == '__main__':
+    what = sys.argv[1] if len(sys.argv) > 1 else ''
+    if what == 'watch': watch()
+    elif what == 'start':
+        c = Call()
+        try: c.start(); input('Enter stops it\n')
+        except (RuntimeError, EOFError, KeyboardInterrupt) as e: log(e)
+        finally: c.stop()
+    else: sys.exit(__doc__)

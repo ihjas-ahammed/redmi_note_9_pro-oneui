@@ -2,6 +2,7 @@
 // Restarts the phone when Power is held for 5 s, or after SECONDS unless Volume Up was held for 3 s before that.
 // Also feeds the watchdog: if the kernel or this program dies, the phone restarts by itself 30 s later.
 // A normal restart or power off gets 20 s (wifi-first.stop makes /dev/shutting-down), then the watchdog ends it too.
+// guard held KEY: exits with 0 if the key is down now.
 // Power held for about 7 s is a restart by the power chip, which needs no software at all.
 #include <linux/input-event-codes.h>
 #include <linux/watchdog.h>
@@ -34,11 +35,12 @@ static void find_inputs(void) {
 }
 
 int main(int argc, char **argv) {
-	int left = (argc > 1 ? atoi(argv[1]) : 600) * 4, power = 0, up = 0, down = 0, note, dog, limit = 30, soon = 4;
+	int left = (argc > 1 ? atoi(argv[1]) : 600) * 4, power = 0, up = 0, down = 0, note, dog, limit = 30, soon = 5, sysrq = open("/proc/sysrq-trigger", O_WRONLY);
 	int oom = open("/proc/self/oom_score_adj", O_WRONLY);
 	write(oom, "-1000", 5); close(oom);
 	chdir("/dev"); // stays valid after init moves /dev to the new root
 	memset(inputs, -1, sizeof inputs);
+	if (argc == 3) { find_inputs(); return !held(atoi(argv[2])); }
 	dog = open("watchdog", O_WRONLY);
 	if (dog >= 0) ioctl(dog, WDIOC_SETTIMEOUT, &limit);
 	say(dog >= 0 ? "guard: watchdog on\n" : "guard: no watchdog\n");
@@ -46,7 +48,7 @@ int main(int argc, char **argv) {
 	for (int tick = 0;; tick++) { // 4 a second
 		if (tick % 4 == 0) { find_inputs(); if (dog >= 0) write(dog, "1", 1); }
 		if (tick % 4 == 1) my_syscall3(__NR_syslog, 8, 0, 7); // plymouthd turns the kernel log off, turn it on again
-		if (tick % 8 == 0) say("guard: alive\n"); // shows in the log when a freeze began
+		if (tick % 24 == 0) say("guard: alive\n"); // shows in the log when a freeze began
 		power = held(KEY_POWER) ? power + 1 : 0;
 		up = held(KEY_VOLUMEUP) ? up + 1 : 0;
 		if (up == 12 && left) { left = 0; say("guard: staying\n"); }
@@ -56,6 +58,7 @@ int main(int argc, char **argv) {
 	}
 	say(power >= 20 ? "guard: Power held, restarting\n" : "guard: time is up, restarting\n");
 	if (dog >= 0) { ioctl(dog, WDIOC_SETTIMEOUT, &soon); write(dog, "1", 1); } // the restart below can hang
-	reboot(LINUX_REBOOT_CMD_RESTART); // nothing to save: storage was never writable
+	write(sysrq, "s", 1); usleep(1200000); // saves data.img in the background, so it can't block this
+	reboot(LINUX_REBOOT_CMD_RESTART);
 	for (;;) sleep(60); // not reached; if the restart hangs, the watchdog does it
 }

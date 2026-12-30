@@ -1,3 +1,3 @@
 rmtfs_avoid_writing="true"
-# this service starts the modem: not before chips.start says so
+# this service starts the modem: not before early-chips says so
 start_pre() { [ -e /run/modem-ok ]; }

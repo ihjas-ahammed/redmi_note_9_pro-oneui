@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+description="Keeps the whole kernel log of the last 9 starts in /var/log/starts, 1 is the newest"
+depend() { after devfs; before udev; }
+start() {
+	d=/var/log/starts; mkdir -p $d; rm -f $d/9
+	for i in 8 7 6 5 4 3 2 1; do [ ! -e $d/$i ] || mv $d/$i $d/$((i + 1)); done
+	: > $d/1
+	# cat ends when it falls behind; the next one goes on at the same place. Written out every 3 s: a hard restart loses the rest
+	( while :; do cat; sleep .2; done < /dev/kmsg >> $d/1 ) 2>/dev/null &
+	( while sleep 3; do sync $d/1; done ) > /dev/null 2>&1 &
+	return 0
+}

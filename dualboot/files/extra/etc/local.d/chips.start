@@ -3,23 +3,21 @@
 # can read after a crash: the last name is the one that froze the phone.
 say() { echo "<3>chips: $*" > /dev/kmsg; }
 log() { sed 's/^/<4>chips| /' | cut -c1-300 | while read -r l; do echo "$l" > /dev/kmsg; done; }
-try() { n=$1; shift; say "trying $n"; "$@" 2>&1 | log; sleep 1; say "$n ok"; }
+try() { n=$1; shift; say "trying $n"; "$@" 2>&1 | log; say "$n ok"; }
 usb() { touch /run/usb-ok; rc-service cheip-usb start; }
 storage() { for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo auto > $f; done; }
-modem() { touch /run/modem-ok; rc-service rmtfs start; i=0; while grep -L running /sys/class/remoteproc/remoteproc0/state 2>/dev/null | grep -q . && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done; }
 cameras() {
-  modprobe qcom_camss; modprobe i2c_qcom_cci; modprobe s5k5e9; insmod /usr/lib/cheip/miatoll_camera.ko; sleep 3
+  modprobe qcom_camss; modprobe i2c_qcom_cci; modprobe s5k5e9; insmod /usr/lib/cheip/miatoll_camera.ko; sleep 1
   cam -l 2>&1 | grep -vE "INFO|dma-buf"
   for f in /dev/media0; do media-ctl -d $f -p 2>/dev/null | grep -E "entity.*(ov|gc|s5k)"; done
 }
+/usr/libexec/cheip/miatoll-sim 2>&1 | log & # the modem runs since early-chips
 (
-  sleep 2
-  try data-link modprobe ipa
-  try sound-chip modprobe qcom_q6v5_pas
-  try modem modem
   try wifi modprobe ath10k_snoc
   try sound modprobe -a snd_soc_lpass_va_macro snd_soc_lpass_rx_macro snd_soc_lpass_tx_macro snd_soc_sm8250
   try speaker /usr/libexec/cheip/miatoll-sound
+  try call-sound insmod /usr/lib/cheip/q6call.ko
+  /usr/libexec/cheip/call-sound watch 2>&1 | log &
   try bluetooth modprobe hci_uart
   try usb usb
   try memory-speed modprobe icc_bwmon
@@ -27,10 +25,9 @@ cameras() {
   try camera cameras
   try storage-sleep storage
   say "all done"
-  /usr/libexec/cheip/miatoll-sim 2>&1 | log &
   dmesg | grep -E "ft8756.*(uses read|TOUCH)" | tail -n 4 | cut -d] -f2- | log
   tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; cat /sys/class/remoteproc/*/state | log; free -m | log
-  for i in 1 2 3 4 5 6 7 8 9; do
+  i=0; while [ $i -lt 9 ]; do i=$((i + 1))
     say "speed $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq | tr "\n" " ") gpu $(cat /sys/class/devfreq/*gpu*/cur_freq 2>/dev/null) touches $(grep ft8756 /proc/interrupts | tr -s " ")"
     say "wifi: $(nmcli -t -f TYPE,STATE device | tr "\n" " ") $(nmcli -t -f BSSID device wifi list --rescan no | wc -l) seen, $(nmcli -t -f TYPE connection show | grep -c wireless) saved, internet: $(nmcli -t networking connectivity)"
     say "mobile: $(mmcli -m any -K 2>&1 | grep -E "generic.state |failed-reason|power-state|signal-quality.value|access-technologies.value|operator-name|registration-state|packet-service|not found|couldn" | sed 's/.*\.\([a-z-]*[^ ]*\) *: /\1=/' | tr "\n" " ")"

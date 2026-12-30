@@ -5,6 +5,6 @@ depend() { before udev localmount cheip-shell rmtfs; }
 
 start() {
 	ebegin "Locking internal storage"
-	for d in /sys/class/block/*; do d=${d##*/}; case $d in loop*|ram*|zram*) ;; *) blockdev --setro /dev/$d ;; esac; done
+	for d in /sys/class/block/*; do d=${d##*/}; case $d in loop*|ram*|zram*|dm-*) ;; *) blockdev --setro /dev/$d ;; esac; done
 	eend 0
 }

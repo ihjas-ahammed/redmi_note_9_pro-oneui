@@ -1,12 +1,11 @@
 #!/bin/bash
-# more.sh BUILD [package...]: makes more.sqfs, the programs on top of root.sqfs: Camera's library, the 4G calls helper, Console.
-# Apps installed on the phone are gone after a restart (nothing is written to storage); a package named here stays.
+# more.sh BUILD [package...]: makes more.sqfs, the programs on top of root.sqfs: Camera's library, the 4G calls helper, Console, Tailscale.
 # BUILD has img/ (the content of root.sqfs) and apk/sbin/apk.static. Both files go to /data/cheip/.
 set -e
 B=$(cd "$1" && pwd); shift; O=$B/ov; mkdir -p "$O"/{up,wk,m}
 mountpoint -q "$O/m" || mount -t overlay overlay -o "lowerdir=$B/img,upperdir=$O/up,workdir=$O/wk" "$O/m"
 "$B/apk/sbin/apk.static" --root "$O/m" --arch aarch64 --cache-dir "$B/apkcache" --no-interactive --repositories-file "$O/m/etc/apk/repositories" \
-  add libcamera libcamera-ipa libcamera-gstreamer libcamera-tools v4l-utils 81voltd gnome-console "$@" | tail -n 1
+  add libcamera libcamera-ipa libcamera-gstreamer libcamera-tools v4l-utils 81voltd gnome-console tailscale "$@" | tail -n 1
 umount "$O/m"; rm -f "$B/more.sqfs"
 mksquashfs "$O/up" "$B/more.sqfs" -comp zstd -Xcompression-level 15 -b 256K -noappend -quiet -no-progress -e tmp dev proc sys run var/cache
 (cd "$B" && sha256sum more.sqfs > more.sha256); ls -l "$B/more.sqfs"

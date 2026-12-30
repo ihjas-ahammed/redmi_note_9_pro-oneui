@@ -1,21 +1,22 @@
 #!/bin/sh
 # The modem starts with the SIM closed; on Android the radio program opens it. This does the same, then starts ModemManager.
 # After Cheip's own devices/samsung-b2q/pkg/b2q-sim (MIT). Says nothing that belongs to the SIM: this goes to the log.
-q() { timeout 10 qmicli -d qrtr://0 "$@"; }
+q() { timeout 3 qmicli -d qrtr://0 "$@"; }
 i=0
-while [ $i -lt 40 ]; do
+while [ $i -lt 120 ]; do
   s=$(q --uim-get-card-status 2>/dev/null)
   case $s in *"Primary GW:   slot"*) echo "SIM is open"; break ;; esac
   aid=$(echo "$s" | grep -A3 'usim (2)' | grep -A1 'Application ID' | tail -n 1 | tr -d ' \t' | grep -E '^([0-9A-F]{2}:)+[0-9A-F]{2}$')
   if [ -n "$aid" ]; then
     slot=$(echo "$s" | awk '/^ *Slot \[/ { n = $2; gsub(/[^0-9]/, "", n) } /usim \(2\)/ { print n; exit }')
     q --uim-change-provisioning-session="session-type=primary-gw-provisioning,activate=yes,slot=${slot:-1},aid=$aid" 2>&1 | grep -oE "error.*|[Ss]uccess.*" | head -n 1
-    echo "SIM opened in slot ${slot:-1} after $((i * 2)) s"; break
+    echo "SIM opened in slot ${slot:-1} at $(cut -d. -f1 /proc/uptime) s"; break
   fi
-  i=$((i + 1)); sleep 2
+  i=$((i + 1)); sleep .3
 done
-[ $i -lt 40 ] || echo "no SIM found: $(echo "$s" | grep -o "Card state: .*" | tr '\n' ' ')"
+[ $i -lt 120 ] || echo "no SIM found: $(echo "$s" | grep -o "Card state: .*" | tr '\n' ' ')"
 rc-service modemmanager start
 # calls on Airtel go over 4G only: this gives the modem the data link it asks for to sign in for them
-i=0; until mmcli -m any -K 2>/dev/null | grep -qE "generic.state +: (registered|connected)" || [ $i -ge 30 ]; do i=$((i + 1)); sleep 3; done
+i=0; until mmcli -m any -K 2>/dev/null | grep -qE "generic.state +: (registered|connected)" || [ $i -ge 90 ]; do i=$((i + 1)); sleep 1; done
+echo "in the network at $(cut -d. -f1 /proc/uptime) s"
 rc-service 81voltd start

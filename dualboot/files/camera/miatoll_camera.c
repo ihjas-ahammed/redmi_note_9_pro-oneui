@@ -24,10 +24,12 @@ struct table { /* then: modes, init, on, off, the modes' registers */
 	struct table_mode mode[];
 } __packed;
 
-struct kind { const char *file; bool galaxycore; u32 gain_min, gain_max, gain_one; };
+enum maker { OMNIVISION, GALAXYCORE, SAMSUNG };
+struct kind { const char *file; enum maker maker; u32 gain_min, gain_max, gain_one; };
 
-static const struct kind ov32a1q = { "cam-ov32a1q.bin", false, 0x100, 0xf80, 0x100 };
-static const struct kind gc8034 = { "cam-gc8034.bin", true, 64, 1010, 64 };
+static const struct kind ov32a1q = { "cam-ov32a1q.bin", OMNIVISION, 0x100, 0xf80, 0x100 };
+static const struct kind gc8034 = { "cam-gc8034.bin", GALAXYCORE, 64, 1010, 64 };
+static const struct kind s5kgw1 = { "cam-s5kgw1.bin", SAMSUNG, 32, 512, 32 };
 
 static const char * const supply_names[] = { "vio", "vdig", "vana", "vfront" };
 
@@ -81,6 +83,8 @@ static int put_all(struct cam *c, int which, int count)
 		ret = put(c, le16_to_cpu(r[i].addr), le16_to_cpu(r[i].val), le16_to_cpu(c->t->val_len));
 		if (le16_to_cpu(r[i].addr) == 0x103)
 			msleep(5); /* the sensor's own reset */
+		if (c->kind->maker == SAMSUNG && le16_to_cpu(r[i].addr) == 0x6010)
+			msleep(50); /* its processor starts */
 	}
 	if (ret)
 		dev_err(&client_of(c)->dev, "part %d register 0x%x: %d\n", which, le16_to_cpu(r[i - 1].addr), ret);
@@ -143,7 +147,9 @@ static int set_gain(struct cam *c, u32 gain)
 	static const u16 step[] = { 64, 88, 125, 177, 250, 354, 505, 715, 1010 }; /* the sensor's own steps, the rest is digital */
 	int i = ARRAY_SIZE(step) - 1, ret;
 
-	if (!c->kind->galaxycore)
+	if (c->kind->maker == SAMSUNG)
+		return put(c, 0x204, gain, 2);
+	if (c->kind->maker == OMNIVISION)
 		return put(c, 0x3508, gain >> 8, 1) ?: put(c, 0x3509, gain, 1);
 	while (i && gain < step[i])
 		i--;
@@ -154,7 +160,9 @@ static int set_gain(struct cam *c, u32 gain)
 
 static int set_exposure(struct cam *c, u32 lines)
 {
-	if (c->kind->galaxycore)
+	if (c->kind->maker == SAMSUNG)
+		return put(c, 0x202, lines, 2);
+	if (c->kind->maker == GALAXYCORE)
 		return put(c, 0xfe, 0, 1) ?: put(c, 0x03, lines >> 8 & 0x7f, 1) ?: put(c, 0x04, lines, 1);
 	return put(c, 0x3500, lines >> 16, 1) ?: put(c, 0x3501, lines >> 8, 1) ?: put(c, 0x3502, lines, 1);
 }
@@ -174,7 +182,9 @@ static int set_ctrl(struct v4l2_ctrl *ctrl)
 		ret = set_exposure(c, ctrl->val);
 	else if (ctrl->id == V4L2_CID_ANALOGUE_GAIN)
 		ret = set_gain(c, ctrl->val);
-	else if (ctrl->id == V4L2_CID_VBLANK && !c->kind->galaxycore)
+	else if (ctrl->id == V4L2_CID_VBLANK && c->kind->maker == SAMSUNG)
+		ret = put(c, 0x340, height + ctrl->val, 2);
+	else if (ctrl->id == V4L2_CID_VBLANK && c->kind->maker == OMNIVISION)
 		ret = put(c, 0x380e, (height + ctrl->val) >> 8, 1) ?: put(c, 0x380f, height + ctrl->val, 1);
 	pm_runtime_put(dev);
 	return ret;
@@ -243,7 +253,7 @@ static int set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_state *state, stru
 		__v4l2_ctrl_modify_range(c->rate, 1, le64_to_cpu(m->rate), 1, le64_to_cpu(m->rate));
 		__v4l2_ctrl_s_ctrl_int64(c->rate, le64_to_cpu(m->rate));
 		__v4l2_ctrl_modify_range(c->hblank, hb, hb, 1, hb);
-		__v4l2_ctrl_modify_range(c->vblank, vb, c->kind->galaxycore ? vb : 0xfff0 - h, 1, vb);
+		__v4l2_ctrl_modify_range(c->vblank, vb, c->kind->maker == GALAXYCORE ? vb : 0xfff0 - h, 1, vb);
 		__v4l2_ctrl_s_ctrl(c->vblank, vb);
 	}
 	return 0;
@@ -308,7 +318,7 @@ static int add_ctrls(struct cam *c)
 	c->rate = v4l2_ctrl_new_std(&c->ctrls, NULL, V4L2_CID_PIXEL_RATE, 1, le64_to_cpu(m->rate), 1, le64_to_cpu(m->rate));
 	c->hblank = v4l2_ctrl_new_std(&c->ctrls, NULL, V4L2_CID_HBLANK, hb, hb, 1, hb);
 	c->exposure = v4l2_ctrl_new_std(&c->ctrls, &ctrl_ops, V4L2_CID_EXPOSURE, 4, h + vb - 24, 1, h + vb - 24);
-	c->vblank = v4l2_ctrl_new_std(&c->ctrls, &ctrl_ops, V4L2_CID_VBLANK, vb, c->kind->galaxycore ? vb : 0xfff0 - h, 1, vb);
+	c->vblank = v4l2_ctrl_new_std(&c->ctrls, &ctrl_ops, V4L2_CID_VBLANK, vb, c->kind->maker == GALAXYCORE ? vb : 0xfff0 - h, 1, vb);
 	v4l2_ctrl_new_std(&c->ctrls, &ctrl_ops, V4L2_CID_ANALOGUE_GAIN, c->kind->gain_min, c->kind->gain_max, 1, c->kind->gain_one * 2);
 	ret = v4l2_fwnode_device_parse(&client_of(c)->dev, &props);
 	if (!ret)
@@ -430,6 +440,7 @@ static const struct dev_pm_ops pm_ops = { SET_RUNTIME_PM_OPS(power_off, power_on
 static const struct of_device_id ids[] = {
 	{ .compatible = "ovti,ov32a1q", .data = &ov32a1q },
 	{ .compatible = "galaxycore,gc8034", .data = &gc8034 },
+	{ .compatible = "samsung,s5kgw1", .data = &s5kgw1 },
 	{}
 };
 MODULE_DEVICE_TABLE(of, ids);
