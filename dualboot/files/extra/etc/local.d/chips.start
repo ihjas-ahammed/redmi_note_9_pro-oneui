@@ -14,6 +14,7 @@ modem() { touch /run/modem-ok; rc-service rmtfs start; i=0; while grep -L runnin
   try modem modem
   try wifi modprobe ath10k_snoc
   try sound modprobe -a snd_soc_lpass_va_macro snd_soc_lpass_rx_macro snd_soc_lpass_tx_macro snd_soc_sm8250
+  try speaker /usr/libexec/cheip/miatoll-sound
   try bluetooth modprobe hci_uart
   try usb usb
   try memory-speed modprobe icc_bwmon
@@ -21,10 +22,12 @@ modem() { touch /run/modem-ok; rc-service rmtfs start; i=0; while grep -L runnin
   try camera modprobe qcom_camss
   try storage-sleep storage
   say "all done"
+  /usr/libexec/cheip/miatoll-sim 2>&1 | log &
   tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; cat /sys/class/remoteproc/*/state | log; free -m | log
   for i in 1 2 3 4 5 6 7 8 9; do
     say "speed $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq | tr "\n" " ") gpu $(cat /sys/class/devfreq/*gpu*/cur_freq 2>/dev/null) touches $(grep ft8756 /proc/interrupts | tr -s " ")"
     say "wifi: $(nmcli -t -f TYPE,STATE device | tr "\n" " ") $(nmcli -t -f BSSID device wifi list --rescan no | wc -l) seen, $(nmcli -t -f TYPE connection show | grep -c wireless) saved, internet: $(nmcli -t networking connectivity)"
+    say "mobile: $(mmcli -m any -K 2>&1 | grep -E "generic.state |failed-reason|power-state|signal-quality.value|access-technologies.value|operator-name|registration-state|packet-service|not found|couldn" | sed 's/.*\.\([a-z-]*[^ ]*\) *: /\1=/' | tr "\n" " ")"
     sleep 20
   done
 ) &

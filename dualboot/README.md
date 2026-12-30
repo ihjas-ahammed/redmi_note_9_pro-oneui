@@ -18,14 +18,20 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next
 restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything), `pmsg-ramoops-0` always (warnings).
 
-**Now testing** (eight real starts on 2026-12-30. The last ran 339 s until holding Power: every chip started, the GPU draws, a USB mouse works)
+**Now testing** (nine real starts on 2026-12-30. The last two ran until holding Power: every chip starts, the GPU draws, Wi-Fi works)
 - The early freezes most likely came from the touch driver: after each failed try it freed memory the wrong way. None since that was fixed.
-- Touch: with the vendor's start-up steps (read from OrangeFox's kernel) its loader now starts every time. The upload was then refused over a
-  checksum: the driver compared 32752 bytes, but the chip's answer fits the first 32766, the size the vendor uses. `files/touch-fixes.patch` now does
-  the same, tries again after 0.3 s, and loads the firmware again whenever the screen restarts (one chip). Not seen working on the phone yet.
+- Touch, all in `files/touch-fixes.patch`: the vendor's start-up steps (read from OrangeFox's kernel) start the chip's loader, and checksums over
+  32766 bytes like the vendor's accept the firmware. In the ninth start it ran and answered, then our driver uploaded it a second time 20 ms later.
+  That upload was corrupt, was started anyway, and the chip stopped answering. Now it uploads once, never starts one with a wrong checksum, and
+  after the screen was off it only resets the chip and checks that the firmware is still there, like the vendor. Not seen working yet.
 - `init` loads touch about 3 s after the start and shows a green or red bar: TOUCH WORKS or NO TOUCH.
-- Wi-Fi: its chip starts, not seen connected yet. `wifi-copy.sh` runs on the phone and copies One UI's saved networks to `/data/cheip/wifi` (not
-  encrypted, only root reads it); `init` gives them to NetworkManager. Run it again after adding a network in One UI.
+- Wi-Fi: `wifi-copy.sh` runs on the phone and copies One UI's saved networks to `/data/cheip/wifi` (not encrypted, only root reads it); `init` gives
+  them to NetworkManager. Run it again after adding a network in One UI.
+- Sound: Cheip has no sound server, so nothing switched the loudspeaker on. `miatoll-sound` does (it ends with a short tone), and
+  `50-miatoll.conf` mixes all programs and adds the volume control the keys look for. 10 dB under the maximum: One UI's speaker protection is
+  not there. Not heard yet. Headphones and microphones are not set up.
+- Mobile network: `miatoll-sim` opens the SIM like Android's radio program does, then starts ModemManager. `mobile.nmconnection` has Airtel's
+  access point. `rmtfs -r` and the storage lock keep the modem's own partitions unwritten. Not seen working yet. Calls need VoLTE, which is missing.
 - Flashing during animations: fixed. With the CPU drawing, Cheip drew straight into the picture on screen. `SLINT_DRM_FLIP=1` in `shell.env` makes
   it draw on a hidden picture and swap.
 - Too bright: the panel driver left out the vendor's setup and used the outdoor level. `files/panel-setup.patch` and the dts set both like One UI.
@@ -58,4 +64,4 @@ The bootloader sends the phone to fastboot when it can't apply the overlay in th
 `pack.sh` targets `&soc` by label.
 
 Left out for size: Android apps, browser, Telegram calls, video downloader. Taken out because they could harm this phone: Cheip's partition resizing,
-its boot file repair, and the developer's SSH key. Calls and mobile data are off for now.
+its boot file repair, and the developer's SSH key.

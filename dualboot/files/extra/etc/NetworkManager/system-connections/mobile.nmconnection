@@ -1,0 +1,13 @@
+# Airtel's internet access, as in One UI. The name is the one Cheip's own switch looks for. Wi-Fi goes first when both are there.
+[connection]
+id=Mobile data
+type=gsm
+
+[gsm]
+apn=airtelgprs.com
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto

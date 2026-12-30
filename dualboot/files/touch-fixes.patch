@@ -1,5 +1,5 @@
 diff --git a/drivers/input/touchscreen/ft8756.c b/drivers/input/touchscreen/ft8756.c
-index bfda76331..85ab808f0 100644
+index bfda76331..4b5a08140 100644
 --- a/drivers/input/touchscreen/ft8756.c
 +++ b/drivers/input/touchscreen/ft8756.c
 @@ -58,6 +58,7 @@
@@ -18,11 +18,12 @@ index bfda76331..85ab808f0 100644
  
  	struct touchscreen_properties prop;
  	struct ft8756_abs_object abs_obj;
-@@ -98,132 +100,87 @@ struct ft8756_ts {
+@@ -98,132 +100,88 @@ struct ft8756_ts {
  
  	struct firmware fw_entry; /* containing request fw data */
  	const char *firmware_path;
-+	int tries;
++	int tries, bad, shown;
++	bool irq_on, loaded;
  };
  
  /*
@@ -49,15 +50,15 @@ index bfda76331..85ab808f0 100644
 -    txBuf[txlen++] = WRITE_CMD;
 -    txBuf[txlen++] = (datalen >> 8) & 0xFF;
 -    txBuf[txlen++] = datalen & 0xFF;
--
++	struct spi_transfer xfer = { .tx_buf = tx, .rx_buf = rx, .len = len };
++	int ret = spi_sync_transfer(to_spi_device(ts->dev), &xfer, 1);
+ 
 -    if (datalen > 0) {
 -        txlen += 3; // dummy byte
 -        memcpy(&txBuf[txlen], data + 1, datalen);
 -        txlen += datalen;
 -    }
-+	struct spi_transfer xfer = { .tx_buf = tx, .rx_buf = rx, .len = len };
-+	int ret = spi_sync_transfer(to_spi_device(ts->dev), &xfer, 1);
- 
+-
 -	struct spi_message	msg;
 -	struct spi_transfer xfer = {
 -		.tx_buf = txBuf,
@@ -183,7 +184,8 @@ index bfda76331..85ab808f0 100644
 -    }
 +	u16 crc = 0xffff;
 +	int i;
-+
+ 
+-    usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
 +	while (len--) {
 +		crc ^= *data++;
 +		for (i = 0; i < 8; i++)
@@ -191,8 +193,7 @@ index bfda76331..85ab808f0 100644
 +	}
 +	return crc;
 +}
- 
--    usleep_range(CS_HIGH_DELAY, CS_HIGH_DELAY + 100);
++
 +static int ft8756_spi_read(void *context, const void *reg_buf, size_t reg_size, void *val_buf, size_t val_size)
 +{
 +	struct ft8756_ts *ts = context;
@@ -221,7 +222,7 @@ index bfda76331..85ab808f0 100644
  	return ret;
  }
  
-@@ -249,32 +206,39 @@ static void ft8756_reset(struct ft8756_ts *ts)
+@@ -249,32 +207,39 @@ static void ft8756_reset(struct ft8756_ts *ts)
  	gpiod_set_value_cansleep(ts->reset_gpio, 0);
      msleep(1);
  	gpiod_set_value_cansleep(ts->reset_gpio, 1);
@@ -284,7 +285,17 @@ index bfda76331..85ab808f0 100644
  }
  
  static int ft8756_input_dev_config(struct ft8756_ts *ts)
-@@ -351,14 +315,11 @@ static void ft8756_report(struct ft8756_ts *ts)
+@@ -345,20 +310,18 @@ static void ft8756_report(struct ft8756_ts *ts)
+     int ret, i;
+ 
+     ret = regmap_raw_read(ts->regmap, 0x01, point, POINT_DATA_LEN);
+-    if (ret < 0) {
+-		dev_err(ts->dev,
+-			"Cannot read touch point data: %d\n", ret);
++	if (ret) {
++		dev_err_ratelimited(ts->dev, "no touch data: %d, answer %*ph\n", ret, 11, ts->answer);
++		if (++ts->bad == 20)
++			ts->status |= FT8756_STATUS_DOWNLOAD_RECOVER;
  		goto exit;
  	}
  
@@ -304,14 +315,37 @@ index bfda76331..85ab808f0 100644
      for(i = 0; i < TOUCH_MAX_FINGER_NUM; i++) {
          base = 6 * i;
          input_id = point[base + 4] >> 4;
-@@ -417,37 +378,12 @@ static irqreturn_t ft8756_irq_handler(int irq, void *dev_id)
+@@ -385,6 +348,11 @@ static void ft8756_report(struct ft8756_ts *ts)
+             if (obj->p == 0)
+                 obj->p = 1;
  
-     if (ts->status & FT8756_STATUS_DOWNLOAD_RECOVER) {
- 		ts->status &= ~FT8756_STATUS_DOWNLOAD_RECOVER;
++			ts->bad = 0;
++			if (ts->shown < 5 && (point[base + 2] >> 6) == 0) {
++				ts->shown++;
++				dev_warn(ts->dev, "finger %d at %d,%d\n", input_id, obj->x, obj->y);
++			}
+             input_mt_slot(input, input_id);
+             input_mt_report_slot_state(input,
+                             MT_TOOL_FINGER, true);
+@@ -409,45 +377,14 @@ static irqreturn_t ft8756_irq_handler(int irq, void *dev_id)
+ {
+ 	struct ft8756_ts *ts = dev_id;
+ 
+-    disable_irq_nosync(ts->irq);
+-
+-    ft8756_report(ts);
+-
+-    enable_irq(ts->irq);
+-
+-    if (ts->status & FT8756_STATUS_DOWNLOAD_RECOVER) {
+-		ts->status &= ~FT8756_STATUS_DOWNLOAD_RECOVER;
 -		schedule_delayed_work(&ts->work, 40000);
++	ft8756_report(ts);
++	if (ts->status & FT8756_STATUS_DOWNLOAD_RECOVER && ts->status & FT8756_STATUS_DOWNLOAD_COMPLETE) {
++		ts->status &= ~FT8756_STATUS_DOWNLOAD_COMPLETE; /* once */
 +		schedule_delayed_work(&ts->work, msecs_to_jiffies(100));
  	}
- 
+-
  	return IRQ_HANDLED;
  }
  
@@ -343,7 +377,7 @@ index bfda76331..85ab808f0 100644
  static int ft8756_calc_ecc(struct ft8756_ts *ts, const u32 addr, u32 size, u16* ecc_value) {
      int ret, i;
      u8 cmd[FT8756_ROMBOOT_CMD_ECC_LEN] = { 0 };
-@@ -494,69 +430,44 @@ static int ft8756_calc_ecc(struct ft8756_ts *ts, const u32 addr, u32 size, u16*
+@@ -494,69 +431,65 @@ static int ft8756_calc_ecc(struct ft8756_ts *ts, const u32 addr, u32 size, u16*
      return ret;
  }
  
@@ -409,28 +443,14 @@ index bfda76331..85ab808f0 100644
 -        }
 -
 -        ecc = 0;
--
++	for (pos = 0; pos < size; pos += len) {
++		u16 ecc = 0, chip = 0;
+ 
 -        for(j = 0; j < packet_length; j += 2) {
 -            ecc ^= (fwdata[j + offset] << 8) | (fwdata[j + offset + 1]);
 -            for(k = 0; k < 16; k++)
 -                ecc = ecc & 1 ? (u16) ((ecc >> 1) ^ ((1 << 15) + (1 << 10) + (1 << 3))) : ecc >> 1;
 -        }
--
--        ret = ft8756_calc_ecc(ts, offset, packet_length, &eccTP);
--        if (ret)
--            goto exit;
--
--        if(ecc != eccTP) {
--            dev_err(ts->dev, "ECC error: 0x%02x expected, got 0x%02x", ecc, eccTP);
--            ret = -EIO;
--            goto exit;
--        }
--    }
-+	for (pos = 0; pos < size; pos += len) {
-+		u16 ecc = 0, chip = 0;
- 
--exit:
--    return ret;
 +		len = min(checked, size - pos);
 +		for (j = 0; j < len; j += 2) {
 +			ecc ^= data[pos + j] << 8 | data[pos + j + 1];
@@ -440,15 +460,47 @@ index bfda76331..85ab808f0 100644
 +		ret = ft8756_calc_ecc(ts, pos, len, &chip);
 +		if (ret)
 +			return ret;
-+		/* only a note: whether the firmware runs is checked after its start */
-+		if (ecc != chip)
++		if (ecc != chip) {
 +			dev_warn(ts->dev, "checksum at %u: 0x%04x expected, got 0x%04x\n", pos, ecc, chip);
++			return -EIO; /* started with a wrong one, the chip stops answering until the phone restarts */
++		}
 +	}
 +	return 0;
++}
+ 
+-        ret = ft8756_calc_ecc(ts, offset, packet_length, &eccTP);
+-        if (ret)
+-            goto exit;
++static bool ft8756_runs(struct ft8756_ts *ts, int tries)
++{
++	u8 id;
+ 
+-        if(ecc != eccTP) {
+-            dev_err(ts->dev, "ECC error: 0x%02x expected, got 0x%02x", ecc, eccTP);
+-            ret = -EIO;
+-            goto exit;
+-        }
+-    }
++	while (tries--) {
++		msleep(20);
++		if (!regmap_raw_read(ts->regmap, FT8756_REG_CHIP_ID, &id, 1) && id == 0x87)
++			return true;
++	}
++	return false;
++}
+ 
+-exit:
+-    return ret;
++static void ft8756_irq(struct ft8756_ts *ts, bool on)
++{
++	if (ts->irq_on == on)
++		return;
++	ts->irq_on = on;
++	on ? enable_irq(ts->irq) : disable_irq(ts->irq);
  }
  
  static void _ft8756_download_firmware(struct ft8756_ts *ts) {
-@@ -629,18 +540,22 @@ static void _ft8756_download_firmware(struct ft8756_ts *ts) {
+@@ -629,47 +562,48 @@ static void _ft8756_download_firmware(struct ft8756_ts *ts) {
          }
      }
  
@@ -457,21 +509,19 @@ index bfda76331..85ab808f0 100644
 -        dev_err(ts->dev, "Failed to start FW: %d", ret);
 -        goto exit;
 -    }
-+	ret = ft8756_spi_write(ts, (const u8[]){ FT8756_ROMBOOT_CMD_START_APP }, 1);
-+	for (int i = 0; !ret && i < 10; i++) {
-+		u8 id = 0;
- 
+-
 -    ts->status |= FT8756_STATUS_DOWNLOAD_COMPLETE;
 -	dev_info(ts->dev, "Touch IC FW loaded successfully");
-+		msleep(20);
-+		if (!regmap_raw_read(ts->regmap, FT8756_REG_CHIP_ID, &id, 1) && id == 0x87) {
-+			ts->status |= FT8756_STATUS_DOWNLOAD_COMPLETE;
-+			dev_warn(ts->dev, "touch works\n");
-+			goto exit;
-+		}
+-    goto exit;
++	ret = ft8756_spi_write(ts, (const u8[]){ FT8756_ROMBOOT_CMD_START_APP }, 1);
++	if (!ret && ft8756_runs(ts, 10)) {
++		ts->status |= FT8756_STATUS_DOWNLOAD_COMPLETE;
++		ts->loaded = true;
++		dev_warn(ts->dev, "touch works\n");
++		goto exit;
 +	}
 +	dev_err(ts->dev, "firmware does not run: %d, answer %*ph\n", ret, 11, ts->answer);
-     goto exit;
++	goto exit;
  
  release_fw:
 -	kfree(ts->fw_entry.data);
@@ -479,33 +529,59 @@ index bfda76331..85ab808f0 100644
  	ts->fw_entry.data = NULL;
  	ts->fw_entry.size = 0;
  exit:
-@@ -654,21 +569,22 @@ static void ft8756_download_firmware(struct work_struct *work) {
- 	pm_runtime_disable(ts->dev);
- 
- 	/* Disable the touch screen IRQ to prevent further interrupts */
--	disable_irq_nosync(ts->irq);
-+	disable_irq(ts->irq);
- 
- 	/* Cancel any pending delayed work */
- 	cancel_delayed_work(&ts->work);
- 
-+	ts->status &= ~FT8756_STATUS_DOWNLOAD_COMPLETE;
-     _ft8756_download_firmware(ts);
- 
-     /* Enable touch screen IRQ and power management runtime */
-     enable_irq(ts->irq);
- 	pm_runtime_enable(ts->dev);
- 
--	/* If the download is not complete, reschedule the delayed work after 4000ms */
-+	/* If the download is not complete, try again soon, later less often */
-     if (!(ts->status & FT8756_STATUS_DOWNLOAD_COMPLETE)) {
- 		cancel_delayed_work(&ts->work);
--		schedule_delayed_work(&ts->work, 4000);
-+		schedule_delayed_work(&ts->work, msecs_to_jiffies(ts->tries++ < 10 ? 300 : 4000));
- 	}
+     return;
  }
  
-@@ -686,6 +602,9 @@ static int ft8756_spi_probe(struct spi_device *spi)
+-static void ft8756_download_firmware(struct work_struct *work) {
+-    struct ft8756_ts *ts = container_of(work, struct ft8756_ts, work.work);
+-
+-    /* Disable power management runtime for the device */
+-	pm_runtime_disable(ts->dev);
+-
+-	/* Disable the touch screen IRQ to prevent further interrupts */
+-	disable_irq_nosync(ts->irq);
+-
+-	/* Cancel any pending delayed work */
+-	cancel_delayed_work(&ts->work);
+-
+-    _ft8756_download_firmware(ts);
+-
+-    /* Enable touch screen IRQ and power management runtime */
+-    enable_irq(ts->irq);
+-	pm_runtime_enable(ts->dev);
+-
+-	/* If the download is not complete, reschedule the delayed work after 4000ms */
+-    if (!(ts->status & FT8756_STATUS_DOWNLOAD_COMPLETE)) {
+-		cancel_delayed_work(&ts->work);
+-		schedule_delayed_work(&ts->work, 4000);
++static void ft8756_download_firmware(struct work_struct *work)
++{
++	struct ft8756_ts *ts = container_of(work, struct ft8756_ts, work.work);
++
++	ft8756_irq(ts, false);
++	ts->bad = 0;
++	ts->status &= ~(FT8756_STATUS_DOWNLOAD_COMPLETE | FT8756_STATUS_DOWNLOAD_RECOVER);
++
++	/* the vendor uploads once, and later only wakes the chip with a reset. A second upload while the firmware ran went wrong */
++	if (ts->loaded) {
++		ft8756_reset(ts);
++		msleep(200);
++		if (ft8756_runs(ts, 3)) {
++			dev_warn(ts->dev, "touch works, firmware was still there\n");
++			ts->status |= FT8756_STATUS_DOWNLOAD_COMPLETE;
++		}
+ 	}
++	if (!(ts->status & FT8756_STATUS_DOWNLOAD_COMPLETE))
++		_ft8756_download_firmware(ts);
++
++	if (ts->status & FT8756_STATUS_DOWNLOAD_COMPLETE)
++		ft8756_irq(ts, true);
++	else
++		schedule_delayed_work(&ts->work, msecs_to_jiffies(ts->tries++ < 10 ? 300 : 4000));
+ }
+ 
+ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -686,6 +620,9 @@ static int ft8756_spi_probe(struct spi_device *spi)
  	if (!ts)
  		return -ENOMEM;
  
@@ -515,7 +591,7 @@ index bfda76331..85ab808f0 100644
  	/* Set SPI mode and bits per word, and perform SPI setup */
      spi->mode = SPI_MODE_0;
  	spi->bits_per_word = 8;
-@@ -707,14 +626,10 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -707,14 +644,10 @@ static int ft8756_spi_probe(struct spi_device *spi)
  	regmap_config->max_raw_write = max_size - 9;
  
  	/* Initialize the regmap using the provided configuration */
@@ -531,7 +607,7 @@ index bfda76331..85ab808f0 100644
      ts->irq = spi->irq;
  
      /* Allocate memory for GPIO supplies */
-@@ -748,6 +663,8 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -748,6 +681,8 @@ static int ft8756_spi_probe(struct spi_device *spi)
  
  	gpiod_set_consumer_name(ts->irq_gpio, "ft8756 irq");
  
@@ -540,7 +616,7 @@ index bfda76331..85ab808f0 100644
      /* If the device follows a DRM panel, skip regulator initialization */
  	if (drm_is_panel_follower(dev))
  		goto skip_regulators;
-@@ -775,9 +692,13 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -775,9 +710,13 @@ static int ft8756_spi_probe(struct spi_device *spi)
  		return ret;
  
  skip_regulators:
@@ -557,33 +633,76 @@ index bfda76331..85ab808f0 100644
  
      /* Parse the firmware path from the device tree */
  	ret = of_property_read_string(dev->of_node, "firmware-name", &ts->firmware_path);
-@@ -794,7 +715,7 @@ static int ft8756_spi_probe(struct spi_device *spi)
+@@ -794,7 +733,7 @@ static int ft8756_spi_probe(struct spi_device *spi)
  
      /* Request threaded IRQ for touch screen interrupts */
  	ret = devm_request_threaded_irq(dev, ts->irq, NULL, ft8756_irq_handler,
 -			 IRQ_TYPE_EDGE_RISING | IRQF_ONESHOT, dev_name(dev), ts);
-+			 IRQF_TRIGGER_FALLING | IRQF_ONESHOT, dev_name(dev), ts);
++			 IRQF_TRIGGER_FALLING | IRQF_ONESHOT | IRQF_NO_AUTOEN, dev_name(dev), ts);
  	if (ret) {
          dev_err(dev, "request irq failed: %d\n", ret);
          return ret;
-@@ -825,7 +746,7 @@ static int __maybe_unused ft8756_internal_pm_suspend(struct device *dev)
+@@ -824,8 +763,10 @@ static int __maybe_unused ft8756_internal_pm_suspend(struct device *dev)
+ 	ts->status |= FT8756_STATUS_SUSPEND;
  
  	cancel_delayed_work_sync(&ts->work);
++	ft8756_irq(ts, false);
++	cancel_delayed_work_sync(&ts->work); /* the last interrupt may have asked for it */
  
 -	regmap_write(ts->regmap, FT8756_REG_POWER_MODE_SLEEP, FT8756_REG_POWER_MODE_SLEEP);
 +	ret = regmap_write(ts->regmap, FT8756_REG_POWER_MODE, FT8756_REG_POWER_MODE_SLEEP);
  	if (ret)
  		dev_err(ts->dev, "Cannot enter sleep!\n");
  	return 0;
-@@ -883,7 +804,10 @@ static int panel_prepared(struct drm_panel_follower *follower)
- 	if (ts->status & FT8756_STATUS_SUSPEND)
- 		enable_irq(ts->irq);
+@@ -833,14 +774,11 @@ static int __maybe_unused ft8756_internal_pm_suspend(struct device *dev)
  
--	return ft8756_internal_pm_resume(ts->dev);
-+	/* screen and touch are one chip: its start clears the touch firmware */
-+	ts->status &= ~FT8756_STATUS_SUSPEND;
-+	schedule_delayed_work(&ts->work, 0);
-+	return 0;
+ static int __maybe_unused ft8756_pm_suspend(struct device *dev)
+ {
+-	struct ft8756_ts *ts = dev_get_drvdata(dev);
+ 	int ret=0;
+ 
+ 	if (drm_is_panel_follower(dev))
+ 		return 0;
+ 
+-	disable_irq_nosync(ts->irq);
+-
+ 	ret = ft8756_internal_pm_suspend(dev);
+ 	return ret;
+ }
+@@ -860,14 +798,11 @@ static int __maybe_unused ft8756_internal_pm_resume(struct device *dev)
+ 
+ static int __maybe_unused ft8756_pm_resume(struct device *dev)
+ {
+-	struct ft8756_ts *ts = dev_get_drvdata(dev);
+ 	int ret=0;
+ 
+ 	if (drm_is_panel_follower(dev))
+ 		return 0;
+ 
+-	enable_irq(ts->irq);
+-
+ 	ret = ft8756_internal_pm_resume(dev);
+ 	return ret;
+ }
+@@ -880,9 +815,7 @@ static int panel_prepared(struct drm_panel_follower *follower)
+ {
+ 	struct ft8756_ts *ts = container_of(follower, struct ft8756_ts, panel_follower);
+ 
+-	if (ts->status & FT8756_STATUS_SUSPEND)
+-		enable_irq(ts->irq);
+-
++	/* not at the start: the screen is on already then, and probe loads the firmware */
+ 	return ft8756_internal_pm_resume(ts->dev);
  }
  
- static int panel_unpreparing(struct drm_panel_follower *follower)
+@@ -890,10 +823,6 @@ static int panel_unpreparing(struct drm_panel_follower *follower)
+ {
+ 	struct ft8756_ts *ts = container_of(follower, struct ft8756_ts, panel_follower);
+ 
+-	ts->status |= FT8756_STATUS_SUSPEND;
+-
+-	disable_irq(ts->irq);
+-
+ 	return ft8756_internal_pm_suspend(ts->dev);
+ }
+ 

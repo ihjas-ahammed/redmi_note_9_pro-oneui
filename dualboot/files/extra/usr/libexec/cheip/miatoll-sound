@@ -1,0 +1,13 @@
+#!/bin/sh
+# Switches the loudspeaker on: Cheip has no sound server to do it. Then one short tone, so it is clear at once whether it works.
+i=0; until grep -q '^ *0 ' /proc/asound/cards 2>/dev/null; do i=$((i + 1)); [ $i -lt 20 ] || { echo "no sound card"; exit 1; }; sleep 1; done
+sed -n 1p /proc/asound/cards
+alsaucm -c hw:0 set _verb HiFi set _enadev Speaker || echo "alsaucm failed"
+set_() { amixer -q -c 0 cset "name=$1" "$2" || echo "no control $1"; }
+set_ 'TERT_MI2S_RX Audio Mixer MultiMedia1' 1
+set_ 'ASI1 Sel' LeftRightDiv2
+set_ 'Digital Volume Control' 100 # -10 dB: the amplifier has none of One UI's speaker protection here
+aplay -q -D default -f S16_LE -r 48000 -c 2 -d 1 /dev/zero || echo "could not play" # creates the volume control
+amixer -q -M set Master 60% || echo "no volume control"
+timeout 1 speaker-test -D default -c 2 -r 48000 -t sine -f 523 > /tmp/tone 2>&1; grep -iE "error|fail" /tmp/tone
+echo "sound ready: $(amixer -M get Master | grep -m1 -o '\[[0-9]*%\]')"

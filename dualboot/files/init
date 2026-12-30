@@ -39,7 +39,7 @@ sleep 1; lock
 [ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
 say "storage locked, loading"
 # touch, ready before the interface starts. It says so on the screen, so nobody has to wait to find out
-touch_state() { dmesg | grep -q "ft8756.*touch works" && say "$(printf '\033[1;42m TOUCH WORKS \033[0m')" || { say "$(printf '\033[1;41m NO TOUCH: hold Power 5 seconds to go back \033[0m')"; false; }; }
+touch_state() { dmesg | grep ft8756 | tail -n 1 | grep -q "touch works\|finger" && say "$(printf '\033[1;42m TOUCH WORKS \033[0m')" || { say "$(printf '\033[1;41m NO TOUCH: hold Power 5 seconds to go back \033[0m')"; false; }; }
 ( insmod /extra/usr/lib/cheip/ft8756.ko; sleep 1; touch_state || { sleep 2; touch_state; } ) &
 echo "<4>cpu speed: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr "\n" " ") sleep: $(cat /sys/devices/system/cpu/cpuidle/current_driver)" > /dev/kmsg
 grep -E "System RAM|reserved" /proc/iomem | while read -r l; do echo "<4>ram: $l" > /dev/kmsg; done
