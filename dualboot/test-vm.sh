@@ -44,11 +44,11 @@ def swipe():
     at(.5, .9); press(True)
     for i in range(12): at(.5, .9 - i * .06); time.sleep(.05)
     press(False)
-q('qmp_capabilities'); n = 0; end = int(sys.argv[3])
-while time.time() - t0 < end:
-    time.sleep(12); n += 1
-    q('screendump', filename=f'{sys.argv[2]}/{int(time.time() - t0):03}.png', format='png')
-    if time.time() - t0 > end - 50: swipe()
+q('qmp_capabilities'); end = int(sys.argv[3]); swipes = [end - 60, end - 30]
+while (now := time.time() - t0) < end:
+    q('screendump', filename=f'{sys.argv[2]}/{int(now):03}.png', format='png')
+    if swipes and now > swipes[0]: swipes.pop(0); swipe()
+    time.sleep(8)
 q('quit')
 P
 wait || true
