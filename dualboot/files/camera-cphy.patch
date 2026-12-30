@@ -266,9 +266,42 @@ index 90cc3f976..a1e8cb717 100644
  
  struct csiphy_csi2_cfg {
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 1d011d4de..6386f166b 100644
+index 1d011d4de..9aeb1c3ed 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -1353,8 +1353,8 @@ static const struct camss_subdev_resources csid_res_7180[] = {
+ 		},
+ 		.clock_rate = {
+ 			{ 0 },
+-			{ 240000000, 360000000, 432000000, 600000000 },
+-			{ 150000000, 270000000, 360000000 },
++			{ 0 }, /* vfe and csiphy set these two as the sensor needs, the first rate here made them too slow */
++			{ 0 },
+ 			{ 150000000, 270000000, 360000000, 480000000 },
+ 		},
+ 		.reg = { "csid0" },
+@@ -1376,8 +1376,8 @@ static const struct camss_subdev_resources csid_res_7180[] = {
+ 		},
+ 		.clock_rate = {
+ 			{ 0 },
+-			{ 240000000, 360000000, 432000000, 600000000 },
+-			{ 150000000, 270000000, 360000000 },
++			{ 0 }, /* vfe and csiphy set these two as the sensor needs, the first rate here made them too slow */
++			{ 0 },
+ 			{ 150000000, 270000000, 360000000, 480000000 },
+ 		},
+ 		.reg = { "csid1" },
+@@ -1399,8 +1399,8 @@ static const struct camss_subdev_resources csid_res_7180[] = {
+ 		},
+ 		.clock_rate = {
+ 			{ 0 },
+-			{ 240000000, 360000000, 432000000, 600000000 },
+-			{ 150000000, 270000000, 360000000 },
++			{ 0 }, /* vfe and csiphy set these two as the sensor needs, the first rate here made them too slow */
++			{ 0 },
+ 			{ 150000000, 270000000, 360000000, 480000000 },
+ 		},
+ 		.reg = { "csid2" },
 @@ -2426,6 +2426,7 @@ static int camss_of_parse_endpoint_node(struct device *dev,
  	lncfg->clk.pos = mipi_csi2->clock_lane;
  	lncfg->clk.pol = mipi_csi2->lane_polarities[0];
