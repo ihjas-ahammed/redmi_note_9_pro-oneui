@@ -20,3 +20,31 @@ rc-service modemmanager start
 i=0; until mmcli -m any -K 2>/dev/null | grep -qE "generic.state +: (registered|connected)" || [ $i -ge 90 ]; do i=$((i + 1)); sleep 1; done
 echo "in the network at $(cut -d. -f1 /proc/uptime) s"
 rc-service 81voltd start
+sleep 1
+# Runtime IMS/VoLTE enable (rmtfs -r keeps modem EFS read-only on disk)
+python3 - <<'PY' 2>&1 | grep -vE "couldn't detect transport|unexpected transport" || true
+import gi
+gi.require_version("Qmi", "1.0")
+gi.require_version("Gio", "2.0")
+from gi.repository import Qmi, Gio, GLib
+loop = GLib.MainLoop()
+def call(fn, *args):
+    box = {}
+    def cb(obj, r): box["r"] = r; loop.quit()
+    fn(*args, None, cb); loop.run(); return box["r"]
+try:
+    dev = Qmi.Device.new_finish(call(Qmi.Device.new, Gio.File.new_for_uri("qrtr://0")))
+    dev.open_finish(call(dev.open, Qmi.DeviceOpenFlags.PROXY, 10))
+    cl = dev.allocate_client_finish(call(dev.allocate_client, Qmi.Service.IMS, Qmi.CID_NONE, 10))
+    bi = Qmi.MessageImsBindInput.new(); bi.set_binding(0)
+    cl.bind_finish(call(cl.bind, bi, 10)).get_result()
+    si = Qmi.MessageImsSetImsServicesEnabledSettingInput.new()
+    for m in ("set_ims_service_enabled", "set_ims_voice_over_lte_enable", "set_ims_video_telephony_service_enable",
+              "set_ims_sms_service_enable", "set_ims_ut_service_enable", "set_ims_ussd_service_enable"):
+        getattr(si, m)(True)
+    cl.set_ims_services_enabled_setting_finish(call(cl.set_ims_services_enabled_setting, si, 10)).get_result()
+    dev.release_client_finish(call(dev.release_client, cl, Qmi.DeviceReleaseClientFlags.RELEASE_CID, 10))
+    print("VoLTE/IMS enabled")
+except Exception as e:
+    print(f"VoLTE/IMS enable failed: {e}")
+PY

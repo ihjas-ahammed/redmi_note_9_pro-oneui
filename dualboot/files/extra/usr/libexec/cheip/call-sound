@@ -5,19 +5,26 @@ import os, struct, subprocess, sys, time
 MVM, CVS, CVP = 9, 10, 11
 RX, TX = 0x1004, 0xB037  # TERTIARY_MI2S_RX: loudspeaker. TX_CODEC_DMA_TX_3: microphones
 NAME = os.environ.get('CALL_NAME', '11C05000').encode()  # how the modem finds the session
-TX_TOPOLOGY, RX_TOPOLOGY = int(os.environ.get('TX_TOPOLOGY', '0x10F71'), 0), int(os.environ.get('RX_TOPOLOGY', '0x10F77'), 0)
+TX_TOPOLOGY, RX_TOPOLOGY = int(os.environ.get('TX_TOPOLOGY', '0x10F70'), 0), int(os.environ.get('RX_TOPOLOGY', '0x10F70'), 0)
+CALL_RATE = int(os.environ.get('CALL_RATE', '48000'), 0)
+RX_CH = int(os.environ.get('RX_CH', '2'), 0)
 
-def log(*a): print(*a, flush=True)
+def log(*a):
+    line = time.strftime('%H:%M:%S ') + ' '.join(str(x) for x in a)
+    print(line, flush=True)
+    try:
+        with open('/var/log/call-sound.log', 'a') as f: f.write(line + '\n')
+    except OSError: pass
 def send(service, opcode, session=0, payload=b'', must=True):
     with open('/dev/q6call', 'r+b', buffering=0) as f:
-        try: f.write(struct.pack('<IIHH', service, opcode, session, 0) + payload + b'\0' * (-len(payload) % 4))
+        try: f.write(struct.pack('<IIHH', service, opcode, session, 0) + payload)
         except OSError as e: status, port = e.strerror, 0
         else: status, port = struct.unpack('<II', f.read(8))
     log(f'service {service} {opcode:#x}: status {status} session {port:#x}')
     if status and must: raise RuntimeError(f'{opcode:#x} failed')
     return port
-def media(param, port, channels):  # tells the call processor what the port carries: 16 bit, 48 kHz
-    body = struct.pack('<IHHI32s', port, channels, 16, 48000, bytes([1, 2] if channels == 2 else [3]))
+def media(param, port, channels):  # tells the call processor what the port carries: 16 bit
+    body = struct.pack('<IHHI32s', port, channels, 16, CALL_RATE, bytes([1, 2] if channels == 2 else [3]))
     return struct.pack('<IIIIIIHH', 0, 0, 0, 12 + len(body), 0x1316E, param, len(body), 0) + body
 
 class Call:
@@ -36,13 +43,13 @@ class Call:
         mvm = send(MVM, 0x110FF, payload=name); s.undo.append((MVM, 0x1003C, mvm, b''))
         cvs = send(CVS, 0x11140, payload=name, must=False)
         if cvs: s.undo.append((CVS, 0x1003C, cvs, b''))
-        send(MVM, 0x11327, mvm, struct.pack('<I', 1))
-        cvp = send(CVP, 0x112BF, payload=struct.pack('<HHIHIIIH', 2, TX, TX_TOPOLOGY, RX, RX_TOPOLOGY, 0x1135E, 0x10F7C, 0xFFFF) + name)
+        send(MVM, 0x11327, mvm, struct.pack('<B', 1))
+        cvp = send(CVP, 0x13169, payload=struct.pack('<HHIHIIIH', 2, TX, TX_TOPOLOGY, RX, RX_TOPOLOGY, 0x1135E, 0x10F7C, 0xFFFF) + name)
         s.undo.append((CVP, 0x1003C, cvp, b''))
-        for m in (media(0x13254, RX, 2), media(0x13253, TX, 1)): send(CVP, 0x1133D, cvp, m, must=False)
+        for m in (media(0x13254, RX, RX_CH), media(0x13253, TX, 1)): send(CVP, 0x1133D, cvp, m, must=False)
         send(CVP, 0x13198, cvp, must=False)
         send(CVP, 0x100C6, cvp); s.undo.append((CVP, 0x110E1, cvp, b''))
-        send(MVM, 0x1123E, mvm, struct.pack('<HH', cvp, 0)); s.undo.append((MVM, 0x1123F, mvm, struct.pack('<HH', cvp, 0)))
+        send(MVM, 0x1123E, mvm, struct.pack('<H', cvp)); s.undo.append((MVM, 0x1123F, mvm, struct.pack('<H', cvp)))
         send(MVM, 0x11190, mvm); s.undo.append((MVM, 0x11192, mvm, b''))
         log('call sound is on')
     def stop(s):

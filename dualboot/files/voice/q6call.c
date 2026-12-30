@@ -43,7 +43,7 @@ static ssize_t q6call_write(struct file *file, const char __user *buf, size_t si
 	ssize_t ret;
 	size_t len = size - sizeof(*q);
 
-	if (size < sizeof(*q) || size > 512 || len % 4)
+	if (size < sizeof(*q) || size > 512)
 		return -EINVAL;
 	q = memdup_user(buf, size);
 	if (IS_ERR(q))

@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Mobile View & Desktop Toggle",
+  "version": "1.0.0",
+  "description": "Default mobile Chrome view with a one-tap Desktop site toggle per site.",
+  "permissions": [
+    "declarativeNetRequest",
+    "storage",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Switch to Desktop site",
+    "default_icon": {
+      "48": "icon48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "spoof.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "icons": {
+    "48": "icon48.png"
+  }
+}

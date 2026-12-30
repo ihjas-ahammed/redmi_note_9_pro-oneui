@@ -123,7 +123,7 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&cam_ov16a1q_default>;
 		orientation = <0>;
-		rotation = <90>;
+		rotation = <270>;
 
 		port {
 			cam_ov32a1q_ep: endpoint {

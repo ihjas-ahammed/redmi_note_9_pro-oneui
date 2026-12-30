@@ -25,6 +25,26 @@ cameras() {
   try video modprobe venus_core
   try camera cameras
   try storage-sleep storage
+  [ -w /sys/kernel/tracing/tracing_on ] && echo 0 > /sys/kernel/tracing/tracing_on 2>/dev/null
+  sysctl -w vm.swappiness=60 vm.page-cluster=0 >/dev/null 2>&1 || true
+  [ -w /sys/class/devfreq/5000000.gpu/polling_interval ] && echo 10 > /sys/class/devfreq/5000000.gpu/polling_interval 2>/dev/null || true
+  [ -w /sys/class/devfreq/5000000.gpu/min_freq ] && echo 355000000 > /sys/class/devfreq/5000000.gpu/min_freq 2>/dev/null || true
+  [ -w /sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq ] && echo 1324800 > /sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq 2>/dev/null || true
+  renice -n -10 -p "$(pidof cheip-shell)" >/dev/null 2>&1 || true
+  # Keep clocks/cores from staying stuck at the screen-off cap after wake
+  ( while :; do
+      sleep 5
+      [ -e /run/cheip-screen-off ] || [ -e /var/lib/cheip/saver ] && continue
+      g=$(cat /sys/class/devfreq/*gpu*/max_freq 2>/dev/null | head -n 1)
+      c6=$(cat /sys/devices/system/cpu/cpu6/online 2>/dev/null)
+      if [ "$c6" = 0 ] || { [ -n "$g" ] && [ "$g" -lt 750000000 ] 2>/dev/null; }; then
+        say "clocks stuck (cpu6=$c6 gpu_max=$g), reapplying"
+        /usr/libexec/cheip/cheip-helper cpu-apply >/dev/null 2>&1
+        echo 10 > /sys/class/devfreq/5000000.gpu/polling_interval 2>/dev/null || true
+        echo 355000000 > /sys/class/devfreq/5000000.gpu/min_freq 2>/dev/null || true
+        echo 1324800 > /sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq 2>/dev/null || true
+      fi
+    done ) &
   say "all done"
   dmesg | grep -E "ft8756.*(uses read|TOUCH)" | tail -n 4 | cut -d] -f2- | log
   tail -n 20 /var/log/cheip-shell.log | log; grep -h . /sys/class/input/input*/name | log; cat /sys/class/remoteproc/*/state | log; free -m | log
