@@ -18,24 +18,26 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next
 restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything), `pmsg-ramoops-0` always (warnings).
 
-**Now testing** (six real starts on 2026-12-30. The last one reached Cheip's welcome screen; holding Power for 5 s restarts the phone)
-- Before that, about 10-12 s after the start a CPU core died without a word, then others followed, even when only the ramdisk runs. Not the cause: deep sleep,
-  the modem, sound, camera and other modules, or chips dropping their power (`deferred_probe_timeout=-1`, `hold_sync_state` stay for now).
-- Main suspect: the touch driver. Its first two tries to load the firmware always failed, and each freeze came when the third one started.
-  Now a module, with fixes in `files/touch-fixes.patch` (it freed memory the wrong way), loaded by `chips.start`.
-- Also held back until the interface has run for 30 s: CPU speed changes and storage power saving. CPU sleep is off (`cpuidle.off=1`).
-- `files/cores.c` finds the core that stops and crashes the kernel at once, so the log has the last things each core did.
+**Now testing** (seven real starts on 2026-12-30. The last two reached Cheip's welcome screen and ran until holding Power for 5 s restarted the phone)
+- Before that, about 10-12 s after the start a CPU core died without a word, then others followed. Most likely the touch driver: after each failed
+  try it freed memory the wrong way, and the freeze came at the third try. With that fixed, over ten failed tries in 117 s did no harm.
+- Touch did not work: the chip answered once, then only noise, so its firmware never loaded. One UI's log shows how its driver does it, and its steps
+  (read from OrangeFox's kernel) are now in `files/touch-fixes.patch`: 0x55 alone, 8 ms after the reset, repeated until it answers. It loads from
+  `init`, before the interface. Not seen working on the phone yet. The log says `loader started: reset N, wait N ms, message N` when it does.
+- Flashing during animations: fixed. With the CPU drawing, Cheip drew straight into the picture on screen. `SLINT_DRM_FLIP=1` in `shell.env` makes
+  it draw on a hidden picture and swap.
+- Too bright: the panel driver left out the vendor's setup and used the outdoor level. `files/panel-setup.patch` and the dts set both like One UI.
+- The GPU is on, not seen on the phone yet. After two crashes in a row Cheip draws with the CPU by itself; the file `/var/lib/cheip/gpu-ui-off`
+  (in `files/extra`) forces that. `files/screen-without-gpu.patch` keeps the screen if the GPU does not start.
+  Only a crash switches to the CPU, not a hang. `test-vm.sh` has no such GPU: it shows that the switch works, not that the GPU does.
+- The camera buses are off in the dts: they only timed out, ten times a second.
+- `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 3 minutes and
+  writes each name to the log first, after storage power saving and the USB link. CPU sleep is off (`cpuidle.off=1`).
+- `files/cores.c` finds a CPU core that stops and crashes the kernel at once, so the log has the last things each core did.
 - plymouthd turns the kernel log off, so silence in an older log means nothing. `guard` turns it on again.
 - "userdata did not mount": One UI had been cut off while starting, so its last files were only in f2fs's journal, and the kernel crashed on
   `norecovery` then. Fixed by `files/read-after-hard-restart.patch`; `test-vm.sh` now starts from such a disk every time.
 - `files/extra/` is copied over the root at start, so small changes need only a new `recovery`, not a new `root.sqfs`.
-- Flashing during animations: with the CPU drawing, Cheip draws straight into the picture on screen, and on this phone every half-drawn frame shows.
-  `SLINT_DRM_FLIP=1` in `shell.env` makes it draw on a hidden picture and swap (not seen on the phone yet; screenshots can't show it).
-- Too bright: the panel driver left out the vendor's setup and used the outdoor level. `files/panel-setup.patch` and the dts set both like One UI.
-- The GPU is off (`&gpu` in the dts, `gpu-ui-off`): the CPU draws the interface.
-- `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 30 seconds and
-  writes each name to the log first; touch, CPU speed and storage power saving come first in that list, then the USB link.
-- Touch: `ft8756-spi` found the chip but could not start its firmware ("Chip ID mismatch"). A fix is in the patch above, not tried on the phone yet.
 
 **Back to OrangeFox:** write its saved image to `/dev/block/by-name/recovery` from One UI as root.
 

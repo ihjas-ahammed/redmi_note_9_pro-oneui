@@ -38,6 +38,7 @@ done
 sleep 1; lock
 [ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
 say "storage locked, loading"
+insmod /extra/usr/lib/cheip/ft8756.ko & # touch, ready before the interface starts
 echo "<4>cpu speed: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr "\n" " ") sleep: $(cat /sys/devices/system/cpu/cpuidle/current_driver)" > /dev/kmsg
 grep -E "System RAM|reserved" /proc/iomem | while read -r l; do echo "<4>ram: $l" > /dev/kmsg; done
 mount -t debugfs none /sys/kernel/debug; cut -c1-150 /sys/kernel/debug/devices_deferred | while read -r l; do echo "<4>waiting: $l" > /dev/kmsg; done

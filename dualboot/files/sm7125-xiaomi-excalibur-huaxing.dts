@@ -12,8 +12,12 @@
 };
 
 &panel { compatible = "huaxing,ft8756"; };
-/* off until the rest works: the interface is drawn by the CPU */
-&gpu { status = "disabled"; };
+/* the cameras: their bus only timed out, ten times a second */
+&cci0 { status = "disabled"; };
+&cci1 { status = "disabled"; };
+/* the pins of the touch chip, as One UI sets them */
+&qup_spi11_spi { drive-strength = <6>; bias-disable; };
+&qup_spi11_cs { drive-strength = <6>; bias-disable; };
 &touchscreen {
 	compatible = "focaltech,ft8756-spi";
 	firmware-name = "focaltech_ts_fw_huaxing.bin";

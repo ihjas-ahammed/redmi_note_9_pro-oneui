@@ -1,6 +1,7 @@
 #!/bin/bash
 # [TRY=time|freeze|core] test-vm.sh BUILD [seconds]: starts recovery.img's kernel and ramdisk in QEMU with a made-up phone disk, then checks that the
-# disk did not change by one byte. It also checks one way back to One UI: hold Volume Up to stay, then
+# disk did not change by one byte. A Cortex-A76 like the phone's: with
+# QEMU's newest CPU, its own bug crashed the kernel at times. It also checks one way back to One UI: hold Volume Up to stay, then
 # hold Power (no TRY); the time limit (time); the watchdog, with guard killed (freeze); a CPU core that stops (core). All in BUILD/vm/. The real screen, touch, Wi-Fi and dtbo need the phone.
 set -e
 B=$(cd "$1" && pwd); T=${2:-150}; V=$B/vm/${TRY:-power}; P=$B/linux/arch/arm64/boot
@@ -19,6 +20,8 @@ unpack_bootimg --boot_img "$B/recovery.img" --out "$V/boot" >/dev/null # what th
 gunzip < "$V/boot/kernel" > "$V/boot/Image"; printf '\0\0\10\0\0\0\0\0' | dd of="$V/boot/Image" bs=1 seek=8 conv=notrunc status=none
 # only in the VM: put Cheip's own log and the running programs in the log
 rm -rf "$V/x"; mkdir -p "$V/x/extra/etc/local.d"
+# no GPU here: Mesa's simplest software one draws, the faster one needs minutes to start in QEMU
+mkdir -p "$V/x/extra/var/lib/cheip"; (cat "$(dirname "$0")/files/extra/var/lib/cheip/shell.env"; echo "export GALLIUM_DRIVER=softpipe") > "$V/x/extra/var/lib/cheip/shell.env"
 cat > "$V/x/extra/etc/local.d/vm.start" <<'X'
 #!/bin/sh
 [ "@TRY@" != core ] || ( sleep 5; echo "<2>core 2 blocked" > /dev/kmsg; taskset 4 chrt -f 50 sh -c "while :; do :; done" ) &
@@ -27,7 +30,7 @@ cat > "$V/x/extra/etc/local.d/vm.start" <<'X'
   echo "=== guard"; dmesg | grep guard:; echo "=== memory"; free -m; echo "=== disks"; for d in /dev/vd*; do echo "$d ro=$(blockdev --getro $d)"; done; dmesg | tail -n 15; sleep 45; echo "=== chips"; dmesg | grep "chips[:|]"; echo "=== calls $(dmesg | grep -c "calling .*init")"; sysctl kernel.panic; echo "=== end" ) > /dev/ttyAMA0 2>&1 &
 X
 sed -i "s/@TRY@/$TRY/" "$V/x/extra/etc/local.d/vm.start"; chmod 755 "$V/x/extra/etc/local.d/vm.start"
-sed 's/sleep 30/sleep 20/; s/sleep 1[05]/sleep 2/g' "$(dirname "$0")/files/extra/etc/local.d/chips.start" > "$V/x/extra/etc/local.d/chips.start"; chmod 755 "$V/x/extra/etc/local.d/chips.start"
+sed 's/sleep 32/sleep 2/; s/sleep 1[05]/sleep 2/g' "$(dirname "$0")/files/extra/etc/local.d/chips.start" > "$V/x/extra/etc/local.d/chips.start"; chmod 755 "$V/x/extra/etc/local.d/chips.start"
 (cd "$V/x" && find . -mindepth 1 | cpio -o -H newc -R 0:0 --quiet | gzip) >> "$V/boot/ramdisk"
 
 # One UI cut off by a hard restart: its last saved files are only in f2fs's journal. Cheip must still start, without touching them.
@@ -39,15 +42,15 @@ $b mount -t f2fs /dev/vda3 /d && $b sync && $b dd if=/dev/urandom of=/d/media/ph
 echo b > /proc/sysrq-trigger
 X
 chmod 755 "$V/cut/init"; (cd "$V/cut" && find . | cpio -o -H newc -R 0:0 --quiet | gzip) > "$V/cut.gz"
-timeout 60 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 2 -m 2G -display none -serial "file:$V/cut.log" -kernel "$V/boot/Image" -initrd "$V/cut.gz" \
+timeout 60 qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a76 -smp 2 -m 2G -display none -serial "file:$V/cut.log" -kernel "$V/boot/Image" -initrd "$V/cut.gz" \
   -append "console=ttyAMA0 sysrq_always_enabled" -drive "file=$V/disk.img,format=raw,if=none,id=d" -device virtio-blk-pci,drive=d -no-reboot || true
 grep -q "CUT OFF" "$V/cut.log" || { echo "could not prepare the disk"; exit 1; }
 before=$(sha256sum < "$V/disk.img")
 rm -f "$V/mon"
-timeout $((T + 30)) qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 4G -display none -serial "file:$V/log" \
+timeout $((T + 30)) qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a76 -smp 4 -m 4G -display none -serial "file:$V/log" \
   -kernel "$V/boot/Image" -initrd "$V/boot/ramdisk" -append "console=tty0 console=ttyAMA0 panic=15 watchdog.open_timeout=60 deferred_probe_timeout=-1 hold_sync_state cpuidle.off=1 ftrace_dump_on_oops trace_buf_size=8k trace_event=sched:sched_switch,irq:irq_handler_entry,workqueue:workqueue_execute_start,power:cpu_frequency,rpmh:*,regulator:* initcall_debug log_buf_len=1M printk.devkmsg=on loglevel=6 back=$([ "${TRY:-time}" != time ] && echo 600 || echo 60)" \
   -drive "file=$V/disk.img,format=raw,if=none,id=d" -device virtio-blk-pci,drive=d \
-  -device virtio-gpu-pci,xres=1080,yres=2400 -device virtio-tablet-pci -device virtio-keyboard-pci -device i6300esb -action watchdog=reset -qmp "unix:$V/mon,server,nowait" -no-reboot &
+  -device virtio-gpu-pci,xres=360,yres=800 -device virtio-tablet-pci -device virtio-keyboard-pci -device i6300esb -action watchdog=reset -qmp "unix:$V/mon,server,nowait" -no-reboot &
 mkdir "$V/shots"
 sleep 3; ok=0; python3 - "$V/mon" "$V/shots" "$T" "$TRY" <<'P' || ok=1
 import json, socket, sys, time
@@ -81,6 +84,7 @@ except (BrokenPipeError, ConnectionResetError, json.JSONDecodeError):
     try: why += [json.loads(l) for l in f if l.strip()]
     except OSError: pass
     print(f'restarted by itself at {now():.0f} s' + (f', {now() - held:.1f} s after Power went down' if held else ''), [(e['event'], e.get('data')) for e in why if e.get('event') in ('WATCHDOG', 'SHUTDOWN')])
+    if not sys.argv[4] and not held: print('CRASHED before Power was held'); sys.exit(1)
 P
 wait || true
 [ "$before" = "$(sha256sum < "$V/disk.img")" ] && echo "disk: unchanged" || { echo "disk: CHANGED"; exit 1; }

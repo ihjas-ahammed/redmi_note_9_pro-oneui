@@ -1,0 +1,27 @@
+diff --git a/drivers/gpu/drm/msm/adreno/adreno_device.c b/drivers/gpu/drm/msm/adreno/adreno_device.c
+index 236b25c09..eb4dfe7e2 100644
+--- a/drivers/gpu/drm/msm/adreno/adreno_device.c
++++ b/drivers/gpu/drm/msm/adreno/adreno_device.c
+@@ -211,8 +211,10 @@ static int adreno_bind(struct device *dev, struct device *master, void *data)
+ 
+ 	gpu = info->init(drm);
+ 	if (IS_ERR(gpu)) {
+-		dev_warn(drm->dev, "failed to load adreno gpu\n");
+-		return PTR_ERR(gpu);
++		/* keep the screen: the interface can draw without the GPU */
++		dev_err(drm->dev, "no GPU: %ld\n", PTR_ERR(gpu));
++		priv->gpu_pdev = NULL;
++		return 0;
+ 	}
+ 
+ 	ret = dev_pm_opp_of_find_icc_paths(dev, NULL);
+@@ -231,7 +233,8 @@ static void adreno_unbind(struct device *dev, struct device *master,
+ 
+ 	if (pm_runtime_enabled(dev))
+ 		WARN_ON_ONCE(adreno_system_suspend(dev));
+-	gpu->funcs->destroy(gpu);
++	if (gpu)
++		gpu->funcs->destroy(gpu);
+ 
+ 	priv->gpu_pdev = NULL;
+ }
