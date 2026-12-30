@@ -50,7 +50,7 @@ umount /data || fail "userdata is still in use"
 
 mkdir -p /ram/up /ram/work
 mount -t squashfs -o ro,loop /ram/root.sqfs /lower && mount -t overlay -o lowerdir=/lower,upperdir=/ram/up,workdir=/ram/work none /new || fail "root did not mount"
-[ -d /extra ] && cp -a /extra/. /new/ # files to try without a new image; the VM test uses it
+cp -a /extra/. /new/ # what we are trying out, without copying a new root.sqfs to the phone
 say "starting Cheip OS"
 mount --move /dev /new/dev; mount --move /proc /new/proc; mount --move /sys /new/sys
 exec switch_root /new /sbin/init

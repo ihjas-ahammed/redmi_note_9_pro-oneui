@@ -15,8 +15,15 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 - Do nothing: it restarts after 10 minutes. **Hold Volume Up 3 seconds to stay.**
 - A frozen kernel, or one that stops during start-up, is restarted by the watchdog after 30 to 90 seconds (tested in QEMU only).
 
-**If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI:
-`/sys/fs/pstore/pmsg-ramoops-0`.
+**If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next
+restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything), `pmsg-ramoops-0` always (warnings).
+
+**Now testing** (first real start, 2026-12-30: screen and start-up worked, then CPU core 6 died while the drivers loaded and the kernel stopped)
+- `files/extra/` is copied over the root at start, so small changes need only a new `recovery`, not a new `root.sqfs`.
+- The GPU is off (`&gpu` in the dts, `gpu-ui-off`): the CPU draws the interface.
+- `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 2 minutes and
+  writes each name to the log first.
+- Touch: `ft8756-spi` found the chip but could not start its firmware ("Chip ID mismatch"). Not solved.
 
 **Back to OrangeFox:** write its saved image to `/dev/block/by-name/recovery` from One UI as root.
 

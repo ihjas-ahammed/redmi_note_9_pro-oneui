@@ -12,19 +12,23 @@
 };
 
 &panel { compatible = "huaxing,ft8756"; };
+/* off until the rest works: the interface is drawn by the CPU */
+&gpu { status = "disabled"; };
 &touchscreen {
 	compatible = "focaltech,ft8756-spi";
 	firmware-name = "focaltech_ts_fw_huaxing.bin";
 };
 
 /*
- * One UI keeps its crash log at the same address, as 2 MB dump + 2 MB pmsg. With our console log in the second half,
- * One UI shows it after a failed start as /sys/fs/pstore/pmsg-ramoops-0.
+ * One UI keeps its crash log at the same address, as 2 MB dump + 2 MB pmsg, with 16 ECC bytes. With our console log in the
+ * second half, One UI shows it after a failed start as /sys/fs/pstore/pmsg-ramoops-0, and a crash as dmesg-ramoops-0.
  */
 &pstore_mem {
 	/delete-property/ pmsg-size;
 	record-size = <0x200000>;
 	console-size = <0x200000>;
+	ecc-size = <16>;
+	max-reason = <4>; /* also at a normal restart */
 };
 
 /* One UI and OrangeFox keep out of this memory: the phone's secure system uses it. */
