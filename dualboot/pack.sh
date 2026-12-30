@@ -15,6 +15,8 @@ C=lib/modules/6.14.7-sm7125+/kernel/drivers/media/platform/qcom/camss/qcom-camss
 cp "$B/linux/${C#*kernel/}" "$W/camss.ko"; llvm-strip -g "$W/camss.ko"; zstd -qf "$W/camss.ko" -o "$W/rd/extra/usr/$C.zst"
 mkdir -p "$W/rd/extra/usr/lib/firmware"; cp "$B"/camera/cam-*.bin "$W/rd/extra/usr/lib/firmware/" # made by camera-tables.py from the phone's own files
 mkdir -p "$W/e2"; tar xzf "$B"/apkcache/e2fsprogs-extra-*.apk -C "$W/e2" usr/sbin/resize2fs 2>/dev/null; install -Dm755 "$W/e2/usr/sbin/resize2fs" "$W/rd/extra/usr/lib/cheip/resize2fs" # setup-root.sh made the image's own a dummy
+# Refresh older root images whose OpenRC script locks cheip-data after mount.
+install -Dm755 "$F/lock-storage.initd" "$W/rd/extra/etc/init.d/lock-storage"
 chmod 755 "$W/rd/extra/etc/local.d/"* "$W/rd/extra/etc/init.d/"*
 mkdir -p "$W"/rd/{proc,sys,dev}; mknod "$W/rd/dev/console" c 5 1; mknod "$W/rd/dev/null" c 1 3
 cp "$FW"/focaltech_ts_fw_huaxing.bin* "$W/rd/usr/lib/firmware/" # the touch driver asks for it at once

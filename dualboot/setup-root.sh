@@ -36,6 +36,10 @@ for s in fsck root; do printf '#!/sbin/openrc-run\nstart() { return 0; }\n' > "$
 
 in_root id cheip >/dev/null 2>&1 || in_root adduser -D -u 10000 -s /bin/sh cheip
 in_root addgroup cheip wheel
+if [ -f "$R/etc/sudoers" ]; then
+  chmod 0440 "$R/etc/sudoers"
+  in_root visudo -c
+fi
 echo "cheip:${CHEIP_PASSWORD:?}" | in_root chpasswd
 # while we test: the screen never turns itself off, so black always means a problem
 in_root su cheip -c 'mkdir -p ~/.local/share/cheip; echo "{\"prefs\":{\"screen_timeout\":\"5\"}}" > ~/.local/share/cheip/data.json'

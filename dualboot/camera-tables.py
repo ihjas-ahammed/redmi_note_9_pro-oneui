@@ -19,7 +19,7 @@ def after(s, k): return next(i for i in sorted(s) if i > k and s[i][0] == 'regSe
 
 for name, wanted in SENSORS.items():
     s = load(f'{sys.argv[1]}/com.qti.sensormodule.sunny_{name}.bin')
-    head = u(next(v for n, v in s.values() if n == 'sensorDriverData')); addr, val, reg, chip = head[6], head[7], head[8], head[9]
+    head = u(next(v for n, v in s.values() if n == 'sensorDriverData')); reg, chip = head[8], head[9]
     res = u(next(v for n, v in s.values() if n == 'resolutionData')); modes, lists = [], []
     for m in wanted:
         r = res[m * 32:m * 32 + 32]; w, h = u(s[r[2]][1])[4:6]; hts, vts, clock, lanes = r[3], r[4], r[7], r[11]
@@ -34,6 +34,11 @@ for name, wanted in SENSORS.items():
     last = max(k for k in s if s[k][0] == 'resolutionData'); after_modes = [k for k in sorted(s) if s[k][0] == 'regSetting']
     count = len(res) // 32; on, off = after_modes[count], after_modes[count + 1]
     init = after(s, next(k for k in s if s[k][0] == 'initSettings'))
+    # The slave header describes the ID read. The OV32A1Q has a 16-bit
+    # chip ID but uses 8-bit register writes, including stream enable.
+    addr, val = u(s[init][1])[5:7]
+    if addr not in (1, 2) or val not in (1, 2):
+        raise ValueError(f'{name}: unsupported register width {addr}/{val}')
     a = [regs(s, init), regs(s, on), regs(s, off)]
     out = struct.pack('<4s10H', b'MCAM', reg, chip, addr, val, lanes, order, len(modes), *map(len, a)) + b''.join(modes)
     out += b''.join(struct.pack('<HH', *x) for l in a + lists for x in l)

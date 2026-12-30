@@ -65,24 +65,49 @@ root=$(use root.sqfs ro) || fail "root.sqfs is not where it should be"
 mount -t squashfs -o ro $root /lower || fail "the system is damaged"
 more=; dev=$(use more.sqfs ro) && mkdir /more && mount -t squashfs -o ro $dev /more && more=/more || say "going on without more.sqfs"
 
-more_room() { # data.img was made bigger from One UI (grow-img.sh): the file system follows. Swap inside it, for when RAM and zram are full
-  mount --bind /ram /lower/mnt; mount --bind /dev /lower/dev; mount --bind /proc /lower/proc
-  mount --bind /extra /lower/media; chroot /lower /media/usr/lib/cheip/resize2fs $1 > /dev/kmsg 2>&1
-  umount /lower/media /lower/proc /lower/dev /lower/mnt
-  [ "$(df -m /ram | awk 'END { print $2 }')" -gt 20000 ] || return
-  [ "$(stat -c %s /ram/swap 2>/dev/null)" = 5368709120 ] || { rm -f /ram/swap; fallocate -l 5368709120 /ram/swap && chmod 600 /ram/swap && mkswap /ram/swap > /dev/kmsg; }
-  swapon -p 1 /ram/swap; echo "<4>swap: $(tail -n +2 /proc/swaps | tr "\n" " ")" > /dev/kmsg
+# The original 10 GiB ext4 has no reserved group descriptors. It can grow
+# only while unmounted. Never pass a size that could shrink the filesystem.
+check_data() {
+  [ "$(cat /sys/class/block/${1##*/}/dm/name)" = cheip-data ] || return 1
+  [ "$(blockdev --getro "$1")" = 0 ] || return 1
+  info=$(chroot /lower /usr/bin/tune2fs -l "$1") || return 1
+  blocks=$(echo "$info" | awk '/^Block count:/ {print $NF}')
+  bytes=$(echo "$info" | awk '/^Block size:/ {print $NF}')
+  size=$(blockdev --getsize64 "$1") || return 1
+  [ "$blocks" -gt 0 ] && [ "$bytes" -gt 0 ] && [ "$size" -ge "$((blocks * bytes))" ] || return 1
+  if [ "$size" -gt "$((blocks * bytes))" ]; then
+    say "checking and growing data.img before mounting"
+    chroot /lower /usr/bin/e2fsck -fp "$1" || [ "$?" = 1 ] || return 1
+    chroot /lower /media/usr/lib/cheip/resize2fs "$1" || return 1
+    chroot /lower /usr/bin/e2fsck -fp "$1" || [ "$?" = 1 ] || return 1
+  else
+    chroot /lower /usr/bin/e2fsck -p "$1" || [ "$?" = 1 ] || return 1
+  fi
+}
+
+disk_swap() {
+  [ "$(df -m /ram | awk 'END { print $2 }')" -gt 20000 ] || return 0
+  if [ ! -e /ram/swap ]; then
+    [ "$(df -m /ram | awk 'END { print $4 }')" -gt 6144 ] || return 1
+    (umask 077; fallocate -l 5368709120 /ram/swap.new &&
+      mkswap /ram/swap.new && mv /ram/swap.new /ram/swap) || return 1
+  fi
+  [ "$(stat -c %s /ram/swap)" = 5368709120 ] && swapon -p 1 /ram/swap || return 1
+  echo "<4>swap: $(tail -n +2 /proc/swaps | tr "\n" " ")" > /dev/kmsg
 }
 
 saved=
 if [ -z "$clean" ]; then
   clean="no data.img"
   if dev=$(use data.img rw); then
-    mount --bind /dev /lower/dev; chroot /lower /usr/bin/e2fsck -p $dev > /dev/kmsg 2>&1; e=$?
-    [ $e -lt 4 ] || { say "repairing saved changes"; chroot /lower /usr/bin/e2fsck -y $dev > /dev/kmsg 2>&1; e=$?; }
-    umount /lower/dev
-    [ $e -lt 4 ] && mount -t ext4 -o noatime,nodiscard $dev /ram && saved=1 || clean="data.img is damaged ($e)"
-    [ -z "$saved" ] || more_room $dev
+    clean="data.img check or mount failed"
+    if mount --bind /dev /lower/dev && mount --bind /proc /lower/proc &&
+       mount --bind /extra /lower/media && check_data "$dev" >/dev/kmsg 2>&1 &&
+       mount -t ext4 -o noatime,nodiscard "$dev" /ram; then
+      saved=1
+      disk_swap >/dev/kmsg 2>&1 || say "disk swap unavailable"
+    fi
+    umount /lower/media /lower/proc /lower/dev
   fi
 fi
 [ -n "$saved" ] || { say "$(printf '\033[1;43m NOT SAVING CHANGES: %s \033[0m' "$clean")"; mount -t tmpfs -o size=60% none /ram; }

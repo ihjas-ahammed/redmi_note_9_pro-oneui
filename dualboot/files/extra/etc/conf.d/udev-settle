@@ -1,0 +1,2 @@
+# If eudev dies during coldplug, let OpenRC retry without waiting two minutes.
+udev_settle_timeout=10
