@@ -1,9 +1,10 @@
 #!/bin/bash
-# test-vm.sh BUILD [seconds]: starts recovery.img's kernel and ramdisk in QEMU with a made-up phone disk, then checks that the
-# disk did not change by one byte. Screenshots in BUILD/shots, log in BUILD/vm.log. The real screen, touch, Wi-Fi and dtbo need the phone.
+# [TRY=time|freeze] test-vm.sh BUILD [seconds]: starts recovery.img's kernel and ramdisk in QEMU with a made-up phone disk, then checks that the
+# disk did not change by one byte. It also checks one way back to One UI: hold Volume Up to stay, then
+# hold Power (no TRY); the time limit (time); the watchdog, with guard killed (freeze). All in BUILD/vm/. The real screen, touch, Wi-Fi and dtbo need the phone.
 set -e
-B=$(cd "$1" && pwd); T=${2:-150}; V=$B/vm; P=$B/linux/arch/arm64/boot
-mkdir -p "$V"; rm -rf "$V/files"; mkdir -p "$V/files/cheip" "$V/files/media"
+B=$(cd "$1" && pwd); T=${2:-150}; V=$B/vm/${TRY:-power}; P=$B/linux/arch/arm64/boot
+rm -rf "$V"; mkdir -p "$V/files/cheip" "$V/files/media"
 cp "$B/root.sqfs" "$B/root.sha256" "$V/files/cheip/"; echo "do not touch" > "$V/files/media/photo"
 [ -z "$DAMAGE" ] || printf x | dd of="$V/files/cheip/root.sqfs" bs=1 seek=5000000 conv=notrunc 2>/dev/null
 
@@ -16,40 +17,57 @@ dd if="$V/data.img" of="$V/disk.img" bs=1M seek=$((off * 512)) oflag=seek_bytes 
 before=$(sha256sum < "$V/disk.img")
 
 unpack_bootimg --boot_img "$B/recovery.img" --out "$V/boot" >/dev/null # what the phone would really load
-# only in the VM: put Cheip's own log and the running programs in vm.log
+# the phone's bootloader puts every kernel 0x80000 into its memory; QEMU does it only if the header asks for it
+gunzip < "$V/boot/kernel" > "$V/boot/Image"; printf '\0\0\10\0\0\0\0\0' | dd of="$V/boot/Image" bs=1 seek=8 conv=notrunc status=none
+# only in the VM: put Cheip's own log and the running programs in the log
 rm -rf "$V/x"; mkdir -p "$V/x/extra/etc/local.d"
 cat > "$V/x/extra/etc/local.d/vm.start" <<'X'
 #!/bin/sh
+[ "@TRY@" != freeze ] || ( sleep 5; echo "guard killed at $(cut -d. -f1 /proc/uptime) s" > /dev/ttyAMA0; killall -9 guard ) &
 ( sleep 45; echo "=== shell log"; tail -n 60 /var/log/cheip-shell.log; echo "=== programs"; ps -o pid,user,rss,args | grep -v '\[' | cut -c1-120
-  echo "=== memory"; free -m; echo "=== disks"; for d in /dev/vd*; do echo "$d ro=$(blockdev --getro $d)"; done; dmesg | tail -n 15; echo "=== end" ) > /dev/ttyAMA0 2>&1 &
+  echo "=== guard"; dmesg | grep guard:; echo "=== memory"; free -m; echo "=== disks"; for d in /dev/vd*; do echo "$d ro=$(blockdev --getro $d)"; done; dmesg | tail -n 15; echo "=== end" ) > /dev/ttyAMA0 2>&1 &
 X
-chmod 755 "$V/x/extra/etc/local.d/vm.start"
+sed -i "s/@TRY@/$TRY/" "$V/x/extra/etc/local.d/vm.start"; chmod 755 "$V/x/extra/etc/local.d/vm.start"
 (cd "$V/x" && find . -mindepth 1 | cpio -o -H newc -R 0:0 --quiet | gzip) >> "$V/boot/ramdisk"
 rm -f "$V/mon"
-timeout $((T + 30)) qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 4G -display none -serial "file:$B/vm.log" \
-  -kernel "$V/boot/kernel" -initrd "$V/boot/ramdisk" -append "console=tty0 console=ttyAMA0 panic=15 loglevel=6" \
+timeout $((T + 30)) qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 4G -display none -serial "file:$V/log" \
+  -kernel "$V/boot/Image" -initrd "$V/boot/ramdisk" -append "console=tty0 console=ttyAMA0 panic=15 watchdog.open_timeout=60 loglevel=6 back=$([ "$TRY" = freeze ] && echo 600 || echo 60)" \
   -drive "file=$V/disk.img,format=raw,if=none,id=d" -device virtio-blk-pci,drive=d \
-  -device virtio-gpu-pci,xres=1080,yres=2400 -device virtio-tablet-pci -qmp "unix:$V/mon,server,nowait" -no-reboot &
-rm -rf "$B/shots"; mkdir "$B/shots"
-sleep 3; python3 - "$V/mon" "$B/shots" "$T" <<'P' || true
+  -device virtio-gpu-pci,xres=1080,yres=2400 -device virtio-tablet-pci -device virtio-keyboard-pci -device i6300esb -action watchdog=reset -qmp "unix:$V/mon,server,nowait" -no-reboot &
+mkdir "$V/shots"
+sleep 3; ok=0; python3 - "$V/mon" "$V/shots" "$T" "$TRY" <<'P' || ok=1
 import json, socket, sys, time
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile('r'); f.readline(); t0 = time.time()
+end = int(sys.argv[3]); why = []
+def now(): return time.time() - t0
 def q(cmd, **a):
     s.send(json.dumps({'execute': cmd, 'arguments': a}).encode())
-    while 'event' in (r := json.loads(f.readline())): pass
+    while 'event' in (r := json.loads(f.readline())): why.append(r)
     if 'error' in r: print(cmd, r['error'])
 def at(x, y): q('input-send-event', events=[{'type': 'abs', 'data': {'axis': a, 'value': int(v * 32767)}} for a, v in (('x', x), ('y', y))])
 def press(d): q('input-send-event', events=[{'type': 'btn', 'data': {'down': d, 'button': 'left'}}])
+def key(k, d): q('input-send-event', events=[{'type': 'key', 'data': {'down': d, 'key': {'type': 'qcode', 'data': k}}}])
 def swipe():
     at(.5, .9); press(True)
     for i in range(12): at(.5, .9 - i * .06); time.sleep(.05)
     press(False)
-q('qmp_capabilities'); end = int(sys.argv[3]); swipes = [end - 60, end - 30]
-while (now := time.time() - t0) < end:
-    q('screendump', filename=f'{sys.argv[2]}/{int(now):03}.png', format='png')
-    if swipes and now > swipes[0]: swipes.pop(0); swipe()
-    time.sleep(8)
-q('quit')
+def shot(): q('screendump', filename=f'{sys.argv[2]}/{int(now()):03}.png', format='png')
+def stay(): key('volumeup', True); time.sleep(4); key('volumeup', False)
+todo = [] if sys.argv[4] else [(30, stay), (end - 60, swipe), (end - 30, swipe)]
+held = 0
+try:
+    q('qmp_capabilities')
+    while now() < end + 30:
+        if todo and now() > todo[0][0]: todo.pop(0)[1]()
+        if not sys.argv[4] and not held and now() > end: shot(); held = now(); key('power', True)
+        if not held and int(now()) % 8 == 0: shot()
+        q('query-status'); time.sleep(1 if not held else .2)
+    print('did NOT restart by itself'); q('quit'); sys.exit(1)
+except (BrokenPipeError, ConnectionResetError, json.JSONDecodeError):
+    try: why += [json.loads(l) for l in f if l.strip()]
+    except OSError: pass
+    print(f'restarted by itself at {now():.0f} s' + (f', {now() - held:.1f} s after Power went down' if held else ''), [(e['event'], e.get('data')) for e in why if e.get('event') in ('WATCHDOG', 'SHUTDOWN')])
 P
 wait || true
 [ "$before" = "$(sha256sum < "$V/disk.img")" ] && echo "disk: unchanged" || { echo "disk: CHANGED"; exit 1; }
+exit $ok

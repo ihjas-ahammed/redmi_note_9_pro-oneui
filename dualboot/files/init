@@ -20,9 +20,12 @@ serial() { # a root shell on the USB cable, as a serial port
 }
 
 fail() {
-  say "STOPPED: $*"; say "Back to One UI in 5 minutes, or hold Power. USB has a serial console."
+  say "STOPPED: $*"; say "Back to One UI in 5 minutes, or hold Power 5 seconds. USB has a serial console."
   serial & sleep 300; reboot -f
 }
+
+# the way back to One UI, see guard.c; "back" comes from the kernel's command line
+guard "${back:-600}" &
 
 # storage can take a moment to appear
 data= i=0

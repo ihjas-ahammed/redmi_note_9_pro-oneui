@@ -1,0 +1,13 @@
+Start the watchdog as soon as its driver loads. The kernel feeds it for watchdog.open_timeout seconds, then a program must:
+a start-up that hangs ends in a restart.
+--- a/drivers/watchdog/qcom-wdt.c
++++ b/drivers/watchdog/qcom-wdt.c
+@@ -284,7 +284,7 @@
+ 	 * might use different ones and set running bit
+ 	 * to inform the WDT subsystem to ping the WDT
+ 	 */
+-	if (qcom_wdt_is_running(&wdt->wdd)) {
++	if (qcom_wdt_is_running(&wdt->wdd) || true) {
+ 		qcom_wdt_start(&wdt->wdd);
+ 		set_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
+ 	}

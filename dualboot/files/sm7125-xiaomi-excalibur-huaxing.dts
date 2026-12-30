@@ -27,6 +27,14 @@
 	console-size = <0x200000>;
 };
 
+/* One UI and OrangeFox keep out of this memory: the phone's secure system uses it. */
+&{/reserved-memory} {
+	qseecom@9e000000 {
+		reg = <0x0 0x9e000000 0x0 0x1400000>;
+		no-map;
+	};
+};
+
 /* The bootloader's logo is still on screen: print there until the display driver takes over. */
 / {
 	chosen {

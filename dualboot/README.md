@@ -9,6 +9,12 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 
 **Start:** power off, then Volume Up + Power. Don't use `reboot recovery`: it leaves a request behind that starts Cheip again. A normal restart opens One UI.
 
+**Ways back to One UI** (`files/guard.c`, started before anything else)
+- Hold Power 5 seconds. If the software is dead, keep holding: after about 7 seconds the power chip restarts the phone by itself (seen working in
+  fastboot, not yet with our kernel running).
+- Do nothing: it restarts after 10 minutes. **Hold Volume Up 3 seconds to stay.**
+- A frozen kernel, or one that stops during start-up, is restarted by the watchdog after 30 to 90 seconds (tested in QEMU only).
+
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI:
 `/sys/fs/pstore/pmsg-ramoops-0`.
 
@@ -19,10 +25,14 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 ## Build
 
 1. Kernel: `sm7125-mainline/linux` tag `sm7125-6.14.7-r2`, postmarketOS's config plus `kernel.config`, `files/*.dts` in `arch/arm64/boot/dts/qcom/`
-   (add its dtb to the Makefile), `DTC_FLAGS=-@`.
+   (add its dtb to the Makefile), `DTC_FLAGS=-@`, and `files/watchdog-from-boot.patch`.
 2. Packages: an arm64 root made with `apk.static` from postmarketOS, Alpine edge and Cheip's `ota/test` repositories, with `/dev` and `/proc` mounted.
 3. `CHEIP_PASSWORD=... setup-root.sh img`, copy in the kernel modules, then `pack.sh BUILD`.
-4. `test-vm.sh BUILD` starts it in QEMU and checks that the made-up phone disk did not change by one byte.
+4. `test-vm.sh BUILD` starts it in QEMU and checks that the made-up phone disk did not change by one byte, and that it comes back by
+   itself: holding Power, `TRY=time` and `TRY=freeze`.
+
+The bootloader sends the phone to fastboot when it can't apply the overlay in the recovery image. It refuses `target-path` and empty overlays, so
+`pack.sh` targets `&soc` by label.
 
 Left out for size: Android apps, browser, Telegram calls, video downloader. Taken out because they could harm this phone: Cheip's partition resizing,
 its boot file repair, and the developer's SSH key. Calls and mobile data are off for now.
