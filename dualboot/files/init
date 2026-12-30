@@ -24,7 +24,7 @@ fail() {
   serial & sleep 300; reboot -f
 }
 
-# no deep sleep for idle CPU cores: One UI runs without it too (lpm_levels.sleep_disabled=1), and here cores never woke up again
+# no deep sleep for idle CPU cores, as in One UI (lpm_levels.sleep_disabled=1)
 for f in /sys/devices/system/cpu/cpu*/cpuidle/state[1-9]/disable; do echo 1 > $f; done 2>/dev/null
 
 # the way back to One UI, see guard.c; "back" comes from the kernel's command line
@@ -40,6 +40,7 @@ done
 sleep 1; lock
 [ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
 say "storage locked, loading"
+mount -t debugfs none /sys/kernel/debug; cut -c1-150 /sys/kernel/debug/devices_deferred | while read -r l; do echo "<4>waiting: $l" > /dev/kmsg; done
 
 mkdir -p /data /ram /lower /new
 # norecovery: do not even replay the journal

@@ -14,8 +14,6 @@ sload.f2fs -f "$V/files" "$V/data.img" >/dev/null
 sgdisk -n 1:2048:+1M -c 1:misc -n 2:0:+2M -c 2:modemst1 -n 3:0:+3G -c 3:userdata "$V/disk.img" >/dev/null
 off=$(sgdisk -i 3 "$V/disk.img" | sed -n 's/^First sector: \([0-9]*\).*/\1/p')
 dd if="$V/data.img" of="$V/disk.img" bs=1M seek=$((off * 512)) oflag=seek_bytes conv=notrunc,sparse status=none; rm "$V/data.img"
-before=$(sha256sum < "$V/disk.img")
-
 unpack_bootimg --boot_img "$B/recovery.img" --out "$V/boot" >/dev/null # what the phone would really load
 # the phone's bootloader puts every kernel 0x80000 into its memory; QEMU does it only if the header asks for it
 gunzip < "$V/boot/kernel" > "$V/boot/Image"; printf '\0\0\10\0\0\0\0\0' | dd of="$V/boot/Image" bs=1 seek=8 conv=notrunc status=none
@@ -30,9 +28,23 @@ X
 sed -i "s/@TRY@/$TRY/" "$V/x/extra/etc/local.d/vm.start"; chmod 755 "$V/x/extra/etc/local.d/vm.start"
 sed 's/sleep 90/sleep 20/; s/sleep 1[05]/sleep 2/g' "$(dirname "$0")/files/extra/etc/local.d/chips.start" > "$V/x/extra/etc/local.d/chips.start"; chmod 755 "$V/x/extra/etc/local.d/chips.start"
 (cd "$V/x" && find . -mindepth 1 | cpio -o -H newc -R 0:0 --quiet | gzip) >> "$V/boot/ramdisk"
+
+# One UI cut off by a hard restart: its last saved files are only in f2fs's journal. Cheip must still start, without touching them.
+mkdir -p "$V/cut/bin"; cp "$B/bb/busybox.static" "$V/cut/bin/busybox"; mkdir "$V/cut/dev"; mknod "$V/cut/dev/console" c 5 1
+cat > "$V/cut/init" <<'X'
+#!/bin/busybox sh
+b=/bin/busybox; $b mkdir /d /proc; $b mount -t devtmpfs none /dev; $b mount -t proc none /proc
+$b mount -t f2fs /dev/vda3 /d && $b sync && $b dd if=/dev/urandom of=/d/media/photo bs=4k count=8 conv=fsync,notrunc && echo "CUT OFF"
+echo b > /proc/sysrq-trigger
+X
+chmod 755 "$V/cut/init"; (cd "$V/cut" && find . | cpio -o -H newc -R 0:0 --quiet | gzip) > "$V/cut.gz"
+timeout 60 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 2 -m 2G -display none -serial "file:$V/cut.log" -kernel "$V/boot/Image" -initrd "$V/cut.gz" \
+  -append "console=ttyAMA0 sysrq_always_enabled" -drive "file=$V/disk.img,format=raw,if=none,id=d" -device virtio-blk-pci,drive=d -no-reboot || true
+grep -q "CUT OFF" "$V/cut.log" || { echo "could not prepare the disk"; exit 1; }
+before=$(sha256sum < "$V/disk.img")
 rm -f "$V/mon"
 timeout $((T + 30)) qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 4G -display none -serial "file:$V/log" \
-  -kernel "$V/boot/Image" -initrd "$V/boot/ramdisk" -append "console=tty0 console=ttyAMA0 panic=15 watchdog.open_timeout=60 initcall_debug log_buf_len=1M printk.devkmsg=on loglevel=6 back=$([ "$TRY" = freeze ] && echo 600 || echo 60)" \
+  -kernel "$V/boot/Image" -initrd "$V/boot/ramdisk" -append "console=tty0 console=ttyAMA0 panic=15 watchdog.open_timeout=60 deferred_probe_timeout=-1 hold_sync_state initcall_debug log_buf_len=1M printk.devkmsg=on loglevel=6 back=$([ "$TRY" = freeze ] && echo 600 || echo 60)" \
   -drive "file=$V/disk.img,format=raw,if=none,id=d" -device virtio-blk-pci,drive=d \
   -device virtio-gpu-pci,xres=1080,yres=2400 -device virtio-tablet-pci -device virtio-keyboard-pci -device i6300esb -action watchdog=reset -qmp "unix:$V/mon,server,nowait" -no-reboot &
 mkdir "$V/shots"

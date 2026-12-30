@@ -1,0 +1,31 @@
+diff --git a/drivers/base/core.c b/drivers/base/core.c
+index 93019bb69..8d098fd32 100644
+--- a/drivers/base/core.c
++++ b/drivers/base/core.c
+@@ -1158,6 +1158,14 @@ static void __device_links_queue_sync_state(struct device *dev,
+  * @dont_lock_dev parameter is useful when this function is called from a
+  * context where a device lock is already held.
+  */
++static bool hold_sync_state;
++static int __init hold_sync_state_setup(char *str)
++{
++	hold_sync_state = true;
++	return 1;
++}
++__setup("hold_sync_state", hold_sync_state_setup);
++
+ static void device_links_flush_sync_list(struct list_head *list,
+ 					 struct device *dont_lock_dev)
+ {
+@@ -1169,7 +1177,10 @@ static void device_links_flush_sync_list(struct list_head *list,
+ 		if (dev != dont_lock_dev)
+ 			device_lock(dev);
+ 
+-		dev_sync_state(dev);
++		if (hold_sync_state)
++			dev_warn(dev, "keeps the power it started with\n");
++		else
++			dev_sync_state(dev);
+ 
+ 		if (dev != dont_lock_dev)
+ 			device_unlock(dev);

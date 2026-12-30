@@ -37,7 +37,7 @@ mkdir -p "$W/py/gki"; echo "def generate_gki_certificate(*a, **k): raise NotImpl
 PYTHONPATH=$W/py mkbootimg --header_version 2 --pagesize 4096 --base 0 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --tags_offset 0x100 --dtb_offset 0x1f00000 \
   --os_version 99.87.36 --os_patch_level 2099-12 \
   --kernel "$A/Image.gz" --ramdisk "$W/ramdisk.gz" --dtb "$W/board.dtb" --recovery_dtbo "$W/dtbo.img" \
-  --cmdline "console=tty0 loglevel=5 panic=15 watchdog.open_timeout=60 initcall_debug log_buf_len=1M printk.devkmsg=on pstore.compress=none pstore.kmsg_bytes=1500000 consoleblank=0 clk_ignore_unused pd_ignore_unused" -o "$B/recovery.img"
+  --cmdline "console=tty0 loglevel=5 panic=15 watchdog.open_timeout=60 deferred_probe_timeout=-1 hold_sync_state initcall_debug log_buf_len=1M printk.devkmsg=on pstore.compress=none pstore.kmsg_bytes=1500000 consoleblank=0 clk_ignore_unused pd_ignore_unused" -o "$B/recovery.img"
 [ "$(stat -c %s "$B/recovery.img")" -le 134217728 ] || { echo "recovery.img is over 128 MB"; exit 1; }
 
 [ "$2" = recovery ] && exit 0

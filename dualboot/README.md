@@ -18,9 +18,13 @@ A second system on the Redmi Note 9 Pro Max. One UI stays as it is.
 **If it fails:** it says why on screen and goes back after 5 minutes. A USB cable gives a serial console. The kernel log is then in One UI, until its next
 restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything), `pmsg-ramoops-0` always (warnings).
 
-**Now testing** (three real starts on 2026-12-30: fastboot; panic; freeze at "Starting local". Screen and start-up work)
-- Best explanation for the freezes: idle CPU cores went into deep sleep and never woke. One UI and OrangeFox run with it off
-  (`lpm_levels.sleep_disabled=1`), so `files/init` turns it off too. Not proven yet.
+**Now testing** (four real starts on 2026-12-30: fastboot; panic; freeze at "Starting local"; no storage, then a freeze. Screen and start-up work)
+- All freezes began about 12 s after the start, even when only the ramdisk ran. That is when Linux gives up waiting for missing drivers
+  (`deferred_probe_timeout`, 10 s) and lets chips drop the power they started with; after that the power controller (RPMh) stopped answering.
+  So `deferred_probe_timeout=-1` and `hold_sync_state` (`files/keep-start-power.patch`) keep it as the bootloader left it. Costs battery. Not proven yet.
+  Deep sleep of idle cores was not the cause: it was off in the fourth start. It stays off for now, as in One UI.
+- "userdata did not mount": One UI had been cut off while starting, so its last files were only in f2fs's journal, and the kernel crashed on
+  `norecovery` then. Fixed by `files/read-after-hard-restart.patch`; `test-vm.sh` now starts from such a disk every time.
 - `files/extra/` is copied over the root at start, so small changes need only a new `recovery`, not a new `root.sqfs`.
 - The GPU is off (`&gpu` in the dts, `gpu-ui-off`): the CPU draws the interface.
 - `chips.conf` keeps the modem, sound, camera, video, Bluetooth and Wi-Fi drivers back. `chips.start` loads them one by one after 90 seconds and
@@ -34,7 +38,7 @@ restart: `/sys/fs/pstore/dmesg-ramoops-0` after a crash or restart (everything),
 ## Build
 
 1. Kernel: `sm7125-mainline/linux` tag `sm7125-6.14.7-r2`, postmarketOS's config plus `kernel.config`, `files/*.dts` in `arch/arm64/boot/dts/qcom/`
-   (add its dtb to the Makefile), `DTC_FLAGS=-@`, and `files/watchdog-from-boot.patch`.
+   (add its dtb to the Makefile), `DTC_FLAGS=-@`, and the patches in `files/`.
 2. Packages: an arm64 root made with `apk.static` from postmarketOS, Alpine edge and Cheip's `ota/test` repositories, with `/dev` and `/proc` mounted.
 3. `CHEIP_PASSWORD=... setup-root.sh img`, copy in the kernel modules, then `pack.sh BUILD`.
 4. `test-vm.sh BUILD` starts it in QEMU and checks that the made-up phone disk did not change by one byte, and that it comes back by
