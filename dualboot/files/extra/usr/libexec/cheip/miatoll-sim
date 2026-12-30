@@ -16,3 +16,6 @@ while [ $i -lt 40 ]; do
 done
 [ $i -lt 40 ] || echo "no SIM found: $(echo "$s" | grep -o "Card state: .*" | tr '\n' ' ')"
 rc-service modemmanager start
+# calls on Airtel go over 4G only: this gives the modem the data link it asks for to sign in for them
+i=0; until mmcli -m any -K 2>/dev/null | grep -qE "generic.state +: (registered|connected)" || [ $i -ge 30 ]; do i=$((i + 1)); sleep 3; done
+rc-service 81voltd start

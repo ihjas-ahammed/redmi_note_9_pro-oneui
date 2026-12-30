@@ -1,12 +1,13 @@
 #!/bin/bash
-# [TRY=time|freeze|core] test-vm.sh BUILD [seconds]: starts recovery.img's kernel and ramdisk in QEMU with a made-up phone disk, then checks that the
+# [TRY=time|freeze|core|off] test-vm.sh BUILD [seconds]: starts recovery.img's kernel and ramdisk in QEMU with a made-up phone disk, then checks that the
 # disk did not change by one byte. A Cortex-A76 like the phone's: with
 # QEMU's newest CPU, its own bug crashed the kernel at times. It also checks one way back to One UI: hold Volume Up to stay, then
-# hold Power (no TRY); the time limit (time); the watchdog, with guard killed (freeze); a CPU core that stops (core). All in BUILD/vm/. The real screen, touch, Wi-Fi and dtbo need the phone.
+# hold Power (no TRY); the time limit (time); the watchdog, with guard killed (freeze); a CPU core that stops (core);
+# powering off when something hangs (off). All in BUILD/vm/. The real screen, touch, Wi-Fi and dtbo need the phone.
 set -e
 B=$(cd "$1" && pwd); T=${2:-150}; V=$B/vm/${TRY:-power}; P=$B/linux/arch/arm64/boot
 rm -rf "$V"; mkdir -p "$V/files/cheip" "$V/files/media"
-cp "$B/root.sqfs" "$B/root.sha256" "$V/files/cheip/"; echo "do not touch" > "$V/files/media/photo"
+cp "$B/root.sqfs" "$B/root.sha256" "$B/more.sqfs" "$B/more.sha256" "$V/files/cheip/"; echo "do not touch" > "$V/files/media/photo"
 mkdir "$V/files/cheip/wifi"; printf '[connection]\nid=Made up\ntype=wifi\n\n[wifi]\nmode=infrastructure\nssid=Made up\n\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=not-a-real-one\n' > "$V/files/cheip/wifi/1.nmconnection"
 [ -z "$DAMAGE" ] || printf x | dd of="$V/files/cheip/root.sqfs" bs=1 seek=5000000 conv=notrunc 2>/dev/null
 
@@ -27,6 +28,7 @@ cat > "$V/x/extra/etc/local.d/vm.start" <<'X'
 #!/bin/sh
 [ "@TRY@" != core ] || ( sleep 5; echo "<2>core 2 blocked" > /dev/kmsg; taskset 4 chrt -f 50 sh -c "while :; do :; done" ) &
 [ "@TRY@" != freeze ] || ( sleep 5; echo "guard killed at $(cut -d. -f1 /proc/uptime) s" > /dev/ttyAMA0; killall -9 guard ) &
+[ "@TRY@" != off ] || ( printf '#!/bin/sh\nsleep 200\n' > /etc/local.d/zz-hang.stop; chmod 755 /etc/local.d/zz-hang.stop; sleep 60; echo "power off at $(cut -d. -f1 /proc/uptime) s" > /dev/ttyAMA0; poweroff ) &
 ( sleep 45; echo "=== shell log"; tail -n 60 /var/log/cheip-shell.log; echo "=== programs"; ps -o pid,user,rss,args | grep -v '\[' | cut -c1-120
   echo "=== guard"; dmesg | grep guard:; echo "=== memory"; free -m; echo "=== disks"; for d in /dev/vd*; do echo "$d ro=$(blockdev --getro $d)"; done; dmesg | tail -n 15; sleep 45; echo "=== chips"; dmesg | grep "chips[:|]"; echo "=== calls $(dmesg | grep -c "calling .*init")"; sysctl kernel.panic; echo "=== end" ) > /dev/ttyAMA0 2>&1 &
 X

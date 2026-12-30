@@ -1,0 +1,5 @@
+#!/bin/sh
+# Before a restart or power off: Wi-Fi off while the modem still runs. Later its driver waits for the modem forever and the phone hangs.
+touch /dev/shutting-down # guard.c ends it after 20 s if something else hangs
+rc-service networkmanager stop; timeout 6 modprobe -r ath10k_snoc
+echo "<3>chips: Wi-Fi off, shutting down" > /dev/kmsg

@@ -39,7 +39,7 @@ sleep 1; lock
 [ "$(blockdev --getro $data)" = 1 ] || fail "could not lock storage"
 say "storage locked, loading"
 # touch, ready before the interface starts. It says so on the screen, so nobody has to wait to find out
-touch_state() { dmesg | grep ft8756 | tail -n 1 | grep -q "touch works\|finger" && say "$(printf '\033[1;42m TOUCH WORKS \033[0m')" || { say "$(printf '\033[1;41m NO TOUCH: hold Power 5 seconds to go back \033[0m')"; false; }; }
+touch_state() { dmesg | grep -E "ft8756.*(uses read|firmware does not run|does not answer)" | tail -n 1 | grep -q "uses read [0-9]" && say "$(printf '\033[1;42m TOUCH WORKS \033[0m')" || { say "$(printf '\033[1;41m NO TOUCH: hold Power 5 seconds to go back \033[0m')"; false; }; }
 ( insmod /extra/usr/lib/cheip/ft8756.ko; sleep 1; touch_state || { sleep 2; touch_state; } ) &
 echo "<4>cpu speed: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | tr "\n" " ") sleep: $(cat /sys/devices/system/cpu/cpuidle/current_driver)" > /dev/kmsg
 grep -E "System RAM|reserved" /proc/iomem | while read -r l; do echo "<4>ram: $l" > /dev/kmsg; done
@@ -52,13 +52,17 @@ mount -t f2fs -o ro,norecovery $data /data || fail "userdata did not mount"
 mount -t tmpfs -o size=75% none /ram
 cp /data/cheip/root.sqfs /ram/root.sqfs || fail "copy failed"
 want=$(cut -d' ' -f1 /data/cheip/root.sha256); got=$(sha256sum /ram/root.sqfs | cut -d' ' -f1)
+# a second file with more programs, see more.sh; without it, or if it is damaged, the first is enough
+more=
+if cp /data/cheip/more.sqfs /ram/ 2>/dev/null; then [ "$(cut -d' ' -f1 /data/cheip/more.sha256)" = "$(sha256sum /ram/more.sqfs | cut -d' ' -f1)" ] && more=/more || { say "more.sqfs is damaged, going on without it"; rm /ram/more.sqfs; }; fi
 mkdir /wifi; cp /data/cheip/wifi/* /wifi/ 2>/dev/null # the networks saved in One UI, see wifi-copy.sh
 umount /data || fail "userdata is still in use"
 for f in $(find /sys/devices/platform -path "*ufshc*/power/control"); do echo on > $f; done # no power saving yet, see chips.start
 [ "$want" = "$got" ] || fail "the image is damaged"
 
 mkdir -p /ram/up /ram/work
-mount -t squashfs -o ro,loop /ram/root.sqfs /lower && mount -t overlay -o lowerdir=/lower,upperdir=/ram/up,workdir=/ram/work none /new || fail "root did not mount"
+[ -z "$more" ] || { mkdir /more; mount -t squashfs -o ro,loop /ram/more.sqfs /more || more=; }
+mount -t squashfs -o ro,loop /ram/root.sqfs /lower && mount -t overlay -o lowerdir=${more:+$more:}/lower,upperdir=/ram/up,workdir=/ram/work none /new || fail "root did not mount"
 cp -a /extra/. /new/ # what we are trying out, without copying a new root.sqfs to the phone
 w=/new/etc/NetworkManager/system-connections; mkdir -p $w; cp /wifi/* $w/ 2>/dev/null; chown -R 0:0 $w; chmod 700 $w; chmod 600 $w/* 2>/dev/null
 say "starting Cheip OS"

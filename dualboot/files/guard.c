@@ -1,6 +1,7 @@
 // guard SECONDS: the way back to One UI. Started first by init and keeps running next to Cheip OS.
 // Restarts the phone when Power is held for 5 s, or after SECONDS unless Volume Up was held for 3 s before that.
 // Also feeds the watchdog: if the kernel or this program dies, the phone restarts by itself 30 s later.
+// A normal restart or power off gets 20 s (wifi-first.stop makes /dev/shutting-down), then the watchdog ends it too.
 // Power held for about 7 s is a restart by the power chip, which needs no software at all.
 #include <linux/input-event-codes.h>
 #include <linux/watchdog.h>
@@ -33,7 +34,7 @@ static void find_inputs(void) {
 }
 
 int main(int argc, char **argv) {
-	int left = (argc > 1 ? atoi(argv[1]) : 600) * 4, power = 0, up = 0, dog, limit = 30;
+	int left = (argc > 1 ? atoi(argv[1]) : 600) * 4, power = 0, up = 0, down = 0, note, dog, limit = 30, soon = 4;
 	int oom = open("/proc/self/oom_score_adj", O_WRONLY);
 	write(oom, "-1000", 5); close(oom);
 	chdir("/dev"); // stays valid after init moves /dev to the new root
@@ -49,10 +50,12 @@ int main(int argc, char **argv) {
 		power = held(KEY_POWER) ? power + 1 : 0;
 		up = held(KEY_VOLUMEUP) ? up + 1 : 0;
 		if (up == 12 && left) { left = 0; say("guard: staying\n"); }
-		if (power >= 20 || (left && --left == 0)) break;
+		if (down || (note = open("shutting-down", O_RDONLY)) >= 0) down++;
+		if (power >= 20 || down > 80 || (left && --left == 0)) break;
 		usleep(250000);
 	}
 	say(power >= 20 ? "guard: Power held, restarting\n" : "guard: time is up, restarting\n");
+	if (dog >= 0) { ioctl(dog, WDIOC_SETTIMEOUT, &soon); write(dog, "1", 1); } // the restart below can hang
 	reboot(LINUX_REBOOT_CMD_RESTART); // nothing to save: storage was never writable
 	for (;;) sleep(60); // not reached; if the restart hangs, the watchdog does it
 }
