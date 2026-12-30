@@ -1,9 +1,11 @@
 #!/system/bin/sh
 # Run as root on the phone: gathers what rebuilds it into $1 (default /data/local/tmp/restore-stage).
-# Zip.java (beside this) then packs that folder. Holds account names, signing keys and IMEI data: keep it private.
+# Then packs it into $2 with Termux's zip (in Termux: pkg install zip unzip). Holds account names, signing keys and IMEI data: keep it private.
 set -e
 umask 077
-S=${1:-/data/local/tmp/restore-stage}; H=$(dirname "$0")
+S=${1:-/data/local/tmp/restore-stage}; H=$(dirname "$0"); Z=${2:-/sdcard/miatoll-restore.zip}
+T=/data/data/com.termux/files/usr
+[ -x $T/bin/zip ] || { echo "No zip: in Termux run pkg install zip unzip"; exit 1; }
 rm -rf $S; mkdir -p $S/partitions $S/apps $S/own/apk $S/own/data $S/own/tmp $S/own/adb
 cp $H/restore.sh $H/RESTORE.md $S/
 [ -f $H/repo.tar.gz ] && cp $H/repo.tar.gz $S/
@@ -38,3 +40,9 @@ for p in odmfix imsapp sxperm; do dd if=/dev/block/mapper/$p of=$S/partitions/$p
 
 cd $S; find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS
 echo "staged: $(du -sh . | cut -f1)"
+
+rm -f $Z
+LD_LIBRARY_PATH=$T/lib $T/bin/zip -qr $Z .
+LD_LIBRARY_PATH=$T/lib PATH=$T/bin:$PATH $T/bin/zip -T $Z # reads every file back
+cd /; rm -rf $S
+ls -l $Z
