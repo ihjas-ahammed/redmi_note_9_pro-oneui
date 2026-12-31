@@ -14,12 +14,9 @@ final class Speller {
     /** Words for a row of keys. Set while text is dialled on the watch; the crown then only picks between words. */
     static volatile java.util.function.Function<String, List<String>> keypad;
     private static final long PICK = 12000; // after that a turn is you finding the dial pad, not picking a word
-    private static volatile long used = -3600000;
     private static long now() { return System.nanoTime() / 1000000; }
-    /** How long ago there was last something typed or a text box opened. */
-    static long idle() { return now() - used; }
 
-    private final boolean dialled = keypad != null;
+    final boolean dialled = keypad != null;
     private List<String> reads = List.of(); // what the latest dial can mean, as whole texts
     private int read;
     private boolean glue; // the last thing done was deleting
@@ -41,7 +38,6 @@ final class Speller {
         this.words = words;
         this.leave = leave;
         text.append(start);
-        used = now();
         offer();
     }
 
@@ -50,8 +46,7 @@ final class Speller {
         reads = Keypad.read(text.toString(), digits, glue, keypad == null ? d -> List.of(Keypad.presses(d)) : keypad);
         read = 0;
         glue = digits.replace("#", "").endsWith("*");
-        used = now();
-        until = used + PICK;
+        until = now() + PICK;
         undo = before = null;
         set(reads.get(0));
         typed = true;
@@ -70,14 +65,13 @@ final class Speller {
         offer();
     }
 
-    void clear() { reads = List.of(); glue = false; used = now(); text.setLength(0); typed = false; before = null; offer(); }
+    void clear() { reads = List.of(); glue = false; text.setLength(0); typed = false; before = null; offer(); }
 
     /** A quick double click: takes back what its first click added, then the letter before it. False if there was none. */
     boolean back() {
         undo = text.toString();
         reads = List.of();
         glue = true;
-        used = now();
         boolean deleted = before != null && DELETE.equals(picked);
         if (before != null && !deleted) { text.setLength(0); text.append(before); }
         boolean any = text.length() > 0 || (deleted && !before.isEmpty());
@@ -131,8 +125,7 @@ final class Speller {
         if (!dialled) { at = Math.floorMod(at + steps, ring.size()); return true; }
         if (!picking()) return false;
         read = Math.floorMod(read + steps, reads.size());
-        used = now();
-        until = used + PICK;
+        until = now() + PICK;
         set(reads.get(read));
         return true;
     }

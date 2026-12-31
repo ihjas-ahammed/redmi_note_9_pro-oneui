@@ -30,7 +30,7 @@
     .line 0
     iget-object v0, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda0;->f$0:Ljava/util/concurrent/FutureTask;
 
-    invoke-static {v0}, Ldev/local/hotspot/Fast;->lambda$handle$3(Ljava/util/concurrent/FutureTask;)V
+    invoke-static {v0}, Ldev/local/hotspot/Fast;->lambda$handle$4(Ljava/util/concurrent/FutureTask;)V
 
     return-void
 .end method

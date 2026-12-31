@@ -7,10 +7,7 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
-import android.os.Parcel;
-import android.os.RemoteException;
 import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -36,35 +33,34 @@ final class Fast {
     static void delivered() { hidden.countDown(); }
 
     // Tap Macros' keyboard. While one of its text boxes is open, every number dialled on the watch is text for it.
-    private static final int ASK = 1, DIAL = 2; // as in its KeypadLink
-    private static volatile IBinder keypad;
-    private static final Binder me = new Binder();
+    private static final String BOX = "/data/data/dev.local.macros/files/keypad"; // written by its KeypadLink
 
-    /** True if this dial is a word. Tap Macros answers 1 with a box open, 2 for a minute after it closed. */
+    /** True if this dial is a word. The box is open, or closed less than a minute ago: then it is dropped, never called. */
     private static boolean word(Context c, String code) {
-        IBinder to = keypad;
-        if (to == null || code == null || !code.matches("[0-9*#]{1,40}")) return false;
-        Parcel ask = Parcel.obtain(), said = Parcel.obtain();
-        try {
-            if (!to.transact(ASK, ask, said, 0)) return false;
-            int open = said.readInt();
-            if (open == 0) return false;
+        if (code == null || !code.matches("[0-9*#]{1,40}")) return false;
+        java.util.concurrent.FutureTask<Boolean> ask = new java.util.concurrent.FutureTask<>(() -> {
+            // The file counts only while the process that wrote it runs.
+            String[] s = AdbShell.run("read s p t < " + BOX + " && grep -q '^dev.local.macros' /proc/$p/cmdline && echo \"box $s $t\"", 2000).trim().split(" ");
+            if (s.length != 3 || !s[0].equals("box")) return false;
             if (c.getSystemService(TelephonyManager.class).isEmergencyNumber(code)) return false;
+            if (s[1].equals("1")) return true;
             // Closed: only what is no shortcut of any kind and too short for somebody's number.
-            return open == 1 || code.length() < 10 && !code.startsWith("00") && !code.equals("1") && !code.equals("8")
+            return SystemClock.elapsedRealtime() - Long.parseLong(s[2]) < 60000 && code.length() < 10
+                    && !code.startsWith("00") && !code.equals("1") && !code.equals("8")
                     && Redirect.commandFor(Uri.fromParts("tel", code, null), "") == null
                     && !java.util.Arrays.asList(store(c).getString("all", code).split(",")).contains(code);
-        } catch (RemoteException | RuntimeException e) {
-            Log.w(TAG, "keypad: " + e);
-            return false;
-        } finally { ask.recycle(); said.recycle(); }
+        });
+        new Thread(ask, "word?").start();
+        try { return ask.get(2500, TimeUnit.MILLISECONDS); }
+        catch (Exception e) { Log.w(TAG, "word: " + e); return false; }
     }
 
+    /** Not on the main thread. */
     private static void type(String code) {
-        Parcel p = Parcel.obtain();
-        try { p.writeString(code); keypad.transact(DIAL, p, null, IBinder.FLAG_ONEWAY); Log.w(TAG, "a word for the open text box"); }
-        catch (RemoteException | RuntimeException e) { Log.w(TAG, "keypad: " + e); }
-        finally { p.recycle(); }
+        try {
+            AdbShell.run("am start-foreground-service -n dev.local.macros/.WatchKeys -a dial --es digits '" + code + "' >/dev/null", 8000);
+            Log.w(TAG, "a word for the text box");
+        } catch (Exception e) { Log.w(TAG, "word: " + e); }
     }
 
     /** Reads which codes are plain ones. Runs when the app starts and after each shortcut. */
@@ -72,9 +68,7 @@ final class Fast {
         if (c == null) return;
         new Thread(() -> {
             try {
-                String out = AdbShell.run("cd " + DIR + " && grep -H -E '^(number|" + NEEDS_CALL + ")=' *.meta; stat -c 'uid %u' /data/data/dev.local.macros; echo done", 8000);
-                java.util.regex.Matcher uid = java.util.regex.Pattern.compile("(?m)^uid ([0-9]{5,9})\\s*$").matcher(out);
-                if (uid.find()) store(c).edit().putInt("macros", Integer.parseInt(uid.group(1))).apply();
+                String out = AdbShell.run("cd " + DIR + " && grep -H -E '^(number|" + NEEDS_CALL + ")=' *.meta; echo done", 8000);
                 if (out.endsWith("done")) store(c).edit().putString("plain", String.join(",", plain(out)))
                         .putString("all", out.replaceAll("(?m)^.*[.]meta:number=([0-9]+)\\s*$", "$1,").replaceAll("(?m)^[^,]*$|\\s", "")).apply();
             } catch (Exception e) { Log.w(TAG, "codes: " + e); }
@@ -150,16 +144,7 @@ final class Fast {
     }
 
     /** Asked by the patched Bluetooth app (phone-fixes/dial-gate) before a watch dial becomes a call. */
-    static Bundle gate(Context c, String method, String code, Bundle more) {
-        if (c != null && "keypad".equals(method) && more != null) {
-            // Its uid was read as root. Asking Android fails: Tap Macros is hidden from this app.
-            if (Binder.getCallingUid() != store(c).getInt("macros", -1)) { refresh(c); return null; }
-            keypad = more.getBinder("to");
-            Bundle b = new Bundle();
-            b.putBinder("me", me);
-            Log.w(TAG, "keyboard connected");
-            return b;
-        }
+    static Bundle gate(Context c, String method, String code) {
         if (Binder.getCallingUid() != android.os.Process.BLUETOOTH_UID || c == null || code == null) return null;
         long id = Binder.clearCallingIdentity();
         try {

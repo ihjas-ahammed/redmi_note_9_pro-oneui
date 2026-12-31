@@ -120,7 +120,7 @@
 
     move-result-object v0
 
-    invoke-static {v0, p1, p2, p3}, Ldev/local/hotspot/Fast;->gate(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;)Landroid/os/Bundle;
+    invoke-static {v0, p1, p2}, Ldev/local/hotspot/Fast;->gate(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroid/os/Bundle;
 
     move-result-object v0
 

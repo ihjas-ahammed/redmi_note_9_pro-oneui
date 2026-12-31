@@ -37,7 +37,6 @@ public class KeypadTest {
         s.clear(); s.dial("***"); is(s.text(), ""); is(s.back(), false);
         s.dial("43556"); is(s.back(), true); is(s.text(), "Hell"); s.restore(); is(s.text(), "Hello");
         s = new Speller(w::order, "See you", "leave"); s.dial("8"); is(s.text().startsWith("See you "), true);
-        is(Speller.idle() < 1000, true);
         s.until = 0; is(s.turn(1), false);
 
         int first = 0, n = 0; StringBuilder miss = new StringBuilder(); // how often the first guess is right

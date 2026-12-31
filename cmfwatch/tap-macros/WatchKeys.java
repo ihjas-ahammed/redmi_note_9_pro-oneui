@@ -58,6 +58,15 @@ public final class WatchKeys extends Service {
             endMode(false);
             return START_NOT_STICKY;
         }
+        if ("dial".equals(i.getAction()) || "link".equals(i.getAction())) { // a word from Call Toggles; link is a test. Root only
+            if (active == null) {
+                getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Watch keys", NotificationManager.IMPORTANCE_LOW));
+                startForeground(47, notice());
+            } else active.startForeground(47, active.notice());
+            if ("dial".equals(i.getAction())) KeypadLink.dial(this, CHANNEL, i.getStringExtra("digits")); else KeypadLink.test(this);
+            if (active == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
+            return START_NOT_STICKY;
+        }
         testApps = i.getBooleanExtra("apps", false); // test hook: show the app list whatever is open
         boolean special = i.getAction() != null && WatchMode.ALL.contains(i.getAction());
         if (active == this && run && (special || "key".equals(i.getAction()))) {
@@ -236,7 +245,7 @@ public final class WatchKeys extends Service {
 
     private void startMode(String name) {
         modeName = name;
-        KeypadLink.start(this, CHANNEL, () -> mode);
+        KeypadLink.start(this, () -> mode);
         if (name.equals("reply")) mode = new ReplyMode(this, CHANNEL, () -> { if (mode instanceof ReplyMode) endMode(false); });
         else if (name.equals("books")) mode = new BooksMode(this, CHANNEL, crown, () -> { if (mode instanceof BooksMode) endMode(false); });
         else if (name.equals("spotify")) mode = new SpotifyMode(this, CHANNEL, crown);

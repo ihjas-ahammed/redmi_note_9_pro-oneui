@@ -227,7 +227,7 @@ final class ScrollMode implements WatchMode {
         if (speller != null) {
             if (speller.turn(step)) {
                 write(false);
-                if (Speller.keypad != null) { main.removeCallbacks(put); main.postDelayed(put, 400); }
+                if (speller.dialled) { main.removeCallbacks(put); main.postDelayed(put, 400); }
             }
             long now = SystemClock.elapsedRealtime();
             if (now - checked > 2000) { checked = now; ask("check"); } // the box may have been closed on the phone
