@@ -108,6 +108,7 @@ public final class ScreenCursor {
         try {
             if (args.length == 2 && args[0].equals("asktest")) c.askTest(args[1]);
             else if (args.length == 2 && args[0].equals("onetest")) c.oneTest(args[1]);
+            else if (args.length == 2 && args[0].equals("claudetest")) c.claudeTest(args[1]);
             else if (args.length > 0 && args[0].equals("tree")) {
                 c.settle(300, 3000);
                 for (AccessibilityWindowInfo w : c.ui.getWindows()) {
@@ -202,6 +203,34 @@ public final class ScreenCursor {
             say("   left", "");
         }
     }
+    /** Walks through 663 in the session with this name. Sends nothing and attaches nothing; prints how much it read, not what. */
+    private void claudeTest(String name) throws Exception {
+        Thread reader = new Thread(this::keepFresh, "screen");
+        reader.setDaemon(true);
+        reader.start();
+        long t = SystemClock.uptimeMillis();
+        say("sessions, " , handle("sessions"));
+        System.out.println("   took " + (SystemClock.uptimeMillis() - t) + " ms");
+        for (Item it : items) System.out.println("   " + it.kind + " | " + it.state);
+        Item row = null;
+        synchronized (this) { for (Item it : items) if (it.kind.equals("Session") && it.label.equals(name)) row = it; }
+        if (row == null) { System.out.println("no such session here"); return; }
+        say("open", press(row, ""));
+        for (Item it : items) System.out.println("   " + it.kind + " | " + it.label);
+        t = SystemClock.uptimeMillis();
+        String out = press(first("Read"), "");
+        System.out.println("output: " + out.substring(0, 1) + ", " + (out.startsWith("P") ? new String(Base64.getDecoder().decode(out.substring(2)), "UTF-8").length() + " letters" : out) + ", " + (SystemClock.uptimeMillis() - t) + " ms");
+        say("1", handle("one"));
+        say("hide", handle("hide"));
+        t = SystemClock.uptimeMillis();
+        say("attach", press(first("Attach"), "no attach"));
+        System.out.println("   took " + (SystemClock.uptimeMillis() - t) + " ms, in " + (front() == null ? "" : front().getPackageName()));
+        if (!shows("files")) { for (Item it : items) System.out.println("   " + it.kind + " | " + it.label); return; }
+        say("1 for the SD card", handle("one"));
+        for (int i = 0; i < 6 && !shows("session"); i++) handle("back");
+        say("left", "");
+    }
+
     private synchronized List<String> labels() {
         List<String> all = new ArrayList<>();
         for (Item it : items) all.add(it.label);
@@ -343,11 +372,7 @@ public final class ScreenCursor {
         if (command.equals("find")) return find("com.whatsapp", true);
         if (command.equals("one")) return one();
         if (command.equals("sessions")) {
-            Root.sh("am start -W -a android.intent.action.VIEW -d https://claude.ai/code -p com.anthropic.claude");
-            settle(300, 2500);
-            synchronized (this) { current = null; index = -1; }
-            refresh();
-            return move(0);
+            return sessions() ? move(0) : "0\t0\tNot opened\tThe sessions in Claude";
         }
         if (!command.equals("move 0") && !command.equals("rec")) chosen = null;
         if (command.equals("back")) {
@@ -430,6 +455,13 @@ public final class ScreenCursor {
             AccessibilityNodeInfo root = front();
             return "V\t" + java.util.Base64.getEncoder().encodeToString((root == null ? "" : WhatsApp.title(root)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
+        switch (it.kind) { // in Claude and the file picker
+            case "Read": return output();
+            case "Status": refresh(); return move(0);
+            case "Attach": return attach(it);
+            case "Place": return card();
+            case "File": return choose(it);
+        }
         pressed = it;
         if (it.key != 0) Root.sh("input keyevent " + it.key);
         else {
@@ -469,7 +501,11 @@ public final class ScreenCursor {
             for (int i = 0; i < 15 && !isChat() && !isPicked(); i++) { Thread.sleep(100); refresh(); }
             if (isChat() || isPicked()) { synchronized (this) { if (!isChat()) { current = null; index = -1; } } return move(0); }
         }
-        if (it.kind.equals("Text box") || it.kind.equals("Search")) { // its keyboard takes a moment to come up
+        if (it.kind.equals("Session")) {
+            for (int i = 0; i < 25 && !shows("session"); i++) { Thread.sleep(150); refresh(); }
+            if (shows("session")) return move(0);
+        }
+        if (it.kind.equals("Text box") || it.kind.equals("Search") || it.kind.equals("Find")) { // its keyboard takes a moment to come up
             for (int i = 0; i < 18; i++) {
                 if (i == 8) focusBox();
                 AccessibilityNodeInfo box = box();
@@ -558,6 +594,8 @@ public final class ScreenCursor {
             synchronized (this) { int at = find(items, message); message = at < 0 ? null : items.get(at); }
             return message == null ? "0\t0\t\tThat message is not on the screen any more" : hold(message);
         }
+        if (shows("files")) return card();
+        if (shows("sessions")) return press(first("Find"), "");
         Item field = first("Text box");
         return field == null && WhatsApp.is(app) ? find(app, false) : press(field, "No text box here");
     }
@@ -577,6 +615,130 @@ public final class ScreenCursor {
             Thread.sleep(80);
         }
         return "0\t0\tNo actions\t" + it.label;
+    }
+
+    // ---- the Claude app, for 663
+
+    private void again() { synchronized (this) { current = null; index = -1; } refresh(); }
+
+    /** Its list of sessions, from wherever the app was left. */
+    private boolean sessions() throws Exception {
+        Root.sh(Root.launchCommand(Claude.APP, ".mainactivity.MainActivity", false));
+        int none = 0;
+        for (int i = 0; i < 24; i++) {
+            Thread.sleep(200);
+            settle(150, 700);
+            AccessibilityNodeInfo root = front();
+            if (root == null || !Claude.is(String.valueOf(root.getPackageName()))) continue;
+            List<Claude.Bit> all = Claude.bits(root);
+            if (Claude.isList(all)) { again(); return shows("sessions"); }
+            Claude.Bit to = Claude.named(all, "code"), back = Claude.named(all, "go back|close.*|back");
+            if (to != null) Claude.press(all, to).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            else if (back != null) Claude.press(all, back).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            else if (++none % 5 == 0) Root.sh("input keyevent 4"); // something in front, such as a sheet
+        }
+        return false;
+    }
+
+    /** The newest answer, read from its end upwards; the page is put back afterwards. */
+    private String output() throws Exception {
+        List<String[]> talk = new ArrayList<>();
+        String text = null;
+        int up = 0;
+        for (int i = 0; i < 25 && scroll(true); i++) { Thread.sleep(80); settle(60, 300); }
+        for (int wait = 0; wait < 12 && text == null; ) {
+            AccessibilityNodeInfo root = front();
+            if (root == null || !Claude.is(String.valueOf(root.getPackageName()))) break;
+            List<String[]> now = Claude.talk(Claude.bits(root));
+            if (now.isEmpty() && talk.isEmpty()) { wait++; Thread.sleep(250); continue; } // still loading
+            talk = Claude.join(now, talk);
+            text = Claude.latest(talk, false);
+            if (text != null) break;
+            if (up == 20 || !scroll(false)) { text = Claude.latest(talk, true); break; }
+            up++;
+            Thread.sleep(80);
+            settle(80, 500);
+        }
+        for (int i = 0; i < up + 3 && up > 0 && scroll(true); i++) Thread.sleep(60);
+        refresh();
+        if (text == null || text.trim().isEmpty()) return "0\t0\tNothing yet\tNo output from Claude here";
+        return "P\t" + Base64.getEncoder().encodeToString(text.getBytes("UTF-8"));
+    }
+
+    /** Opens the file picker, which starts at the recent files. */
+    private String attach(Item add) throws Exception {
+        if (!add.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) tap(add);
+        for (int i = 0; i < 12; i++) {
+            Thread.sleep(200);
+            settle(100, 500);
+            again();
+            if (shows("files")) return move(0);
+            List<Item> all;
+            synchronized (this) { all = new ArrayList<>(items); }
+            Item files = pick2(all, "(add |attach |upload |browse |choose )?files?", "(add|attach|upload|browse|choose) .*files?.*");
+            if (files == null || shows("session")) continue;
+            if (!files.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) tap(files);
+            for (int j = 0; j < 25 && !shows("files"); j++) { Thread.sleep(150); again(); }
+            break;
+        }
+        if (shows("files")) for (int j = 0; j < 10 && first("File") == null; j++) { Thread.sleep(150); again(); }
+        return move(0); // or whatever is there, to pick from by hand
+    }
+
+    /** In the file picker: over to the SD card. */
+    private String card() throws Exception {
+        AccessibilityNodeInfo root = front(), menu = root == null ? null : Claude.places(root);
+        if (menu == null) return "0\t0\t\tNo list of places here";
+        List<String> names = new ArrayList<>(List.of("sd card"));
+        for (android.os.storage.StorageVolume v : ReplayPower.context().getSystemService(android.os.storage.StorageManager.class).getStorageVolumes())
+            if (v.isRemovable()) names.add(String.valueOf(v.getDescription(ReplayPower.context())).toLowerCase(Locale.ROOT));
+        if (!menu.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "0\t0\t\tThe list of places did not open";
+        for (int i = 0; i < 12; i++) {
+            Thread.sleep(150);
+            root = front();
+            if (root == null) continue;
+            List<Claude.Bit> all = Claude.bits(root);
+            for (Claude.Bit b : all) {
+                if (b.text.isEmpty() || !names.contains(b.text.toLowerCase(Locale.ROOT)) || b.heading) continue;
+                AccessibilityNodeInfo row = b.node;
+                while (row != null && !row.isClickable()) row = row.getParent();
+                if (row != null && row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return opened();
+                Item it = new Item();
+                it.box.set(b.box);
+                tap(it);
+                return opened();
+            }
+        }
+        Root.sh("input keyevent 4");
+        return "0\t0\tNo SD card\tNot in the phone's list of places";
+    }
+    private String opened() throws Exception {
+        Thread.sleep(300);
+        settle(150, 1200);
+        again();
+        for (int i = 0; i < 10 && first("File") == null; i++) { Thread.sleep(150); again(); }
+        return move(0);
+    }
+
+    /** A folder opens. A file goes back to Claude with it, ready to write. */
+    private String choose(Item it) throws Exception {
+        if (!it.node.refresh() || !it.node.isVisibleToUser() || !boxOf(it.node).equals(it.box)) {
+            refresh();
+            synchronized (this) { int at = find(items, it); if (at < 0) return "0\t0\t\tNot on the screen any more: " + it.label; it = items.get(at); }
+        }
+        if (!it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) tap(it); // a mouse click would only mark it
+        Thread.sleep(300);
+        settle(150, 1200);
+        for (int i = 0; i < 20; i++) {
+            again();
+            if (shows("session")) {
+                Item write = first("Text box");
+                if (write != null) synchronized (this) { select(items.indexOf(write)); return "0\t0\tAttached, 1 to write\t" + it.label; }
+            }
+            if (shows("files") && first("File") != null) return move(0);
+            Thread.sleep(150);
+        }
+        return move(0);
     }
 
     // ---- recording
@@ -722,6 +884,7 @@ public final class ScreenCursor {
             if (text != null && WhatsApp.isHint(clean(text))) text = "";
             hint = WhatsApp.boxName(box);
         }
+        if (Claude.is(app)) hint = "To Claude";
         if (hint.length() > 40) hint = hint.substring(0, 40);
         return "T\t" + (hint.isEmpty() ? "Text box" : hint) + "\t"
                 + Base64.getEncoder().encodeToString((text == null ? "" : text.toString()).getBytes("UTF-8"));
@@ -783,12 +946,13 @@ public final class ScreenCursor {
         Item best = null;
         long nearest = Long.MAX_VALUE;
         for (Item it : all) {
-            if (it.kind.equals("Text box") || !isSend(it)) continue;
+            if (it.kind.equals("Text box") || !isSend(it) && !(Claude.is(String.valueOf(n.getPackageName())) && it.label.matches("(?i)(send|queue|submit)( .*)?"))) continue;
             long d = Math.abs(it.box.centerY() - at.centerY()) + Math.abs(it.box.centerX() - at.centerX()) / 4;
             if (d < nearest) { nearest = d; best = it; }
         }
         if (best != null && best.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "0\t0\tSent\tHold again to exit";
-        if (n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER)
+        if (!Claude.is(String.valueOf(n.getPackageName())) // there it is only a new line
+                && n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER)
                 && n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()))
             return "0\t0\tEntered\tHold again to exit";
         return "0\t0\tNo send button\tYour text is in the box. Hold again to exit";
@@ -832,6 +996,8 @@ public final class ScreenCursor {
                 }
                 if (WhatsApp.read(root, out, shape)) return id;
             }
+            if (Claude.is(String.valueOf(root.getPackageName())) && Claude.read(root, out, shape)) return id;
+            if (Claude.isPicker(String.valueOf(root.getPackageName())) && Claude.pick(root, out, shape)) return id;
             read(root, out);
         }
         for (AccessibilityWindowInfo w : ui.getWindows()) {

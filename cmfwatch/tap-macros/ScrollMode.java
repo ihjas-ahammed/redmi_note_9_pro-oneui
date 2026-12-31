@@ -49,6 +49,7 @@ final class ScrollMode implements WatchMode {
         helper = new HelperLink(c, ScreenCursor.class, ScreenCursor.SOCKET, Apps.home(c));
         card = new WatchCard(c, channel, "Scroll mode ON", "Turn to pick · click opens · hold or dial 66 to exit");
         speaker = new Speaker(c, card);
+        Lines.load(c);
         guard = new MusicGuard(c, speaker, card, this::busy);
         awakeNow = usable();
         new Thread(() -> Typing.prepare(c), "words").start();
@@ -232,10 +233,20 @@ final class ScrollMode implements WatchMode {
         ask("move 0");
     }
 
+    private Pages reading; // the latest output of a Claude session, while it is read
+    private final Pages.Pace paced = new Pages.Pace();
+
+    private void page(boolean now) { card.show(reading.below() <= 0 ? "Latest output · end" : reading.top == 0 ? "Latest output" : "Latest output · " + Math.max(1, reading.top * 100 / (reading.top + Pages.SHOWN + reading.below())) + "%", reading.text(), now); }
+    private void leave() { reading = null; ask("move 0"); }
+
     /** Turns that arrive while the helper is busy are added up, so a fast spin never queues. */
     @Override public void turn(int step) {
         if (speaker.waiting()) return;
         if (to != null) return;
+        if (reading != null) {
+            if (paced.turn(step > 0, SystemClock.elapsedRealtime()) && reading.move(step > 0) != 0) page(true);
+            return;
+        }
         if (recording) { main.removeCallbacks(toggle); explore = true; }
         if (apps == null && !usable()) { showApps(); return; }
         if (main.hasCallbacks(single)) { main.removeCallbacks(single); single.run(); } // clicked, then turned: that was one click
@@ -266,7 +277,7 @@ final class ScrollMode implements WatchMode {
     @Override public boolean writing() { Speller s = speller; return s != null && !s.sent; }
     @Override public boolean one() { return !closed && speller == null && apps == null && !busy(); }
     @Override public void dial(String digits) {
-        if (speller == null) { if (!speaker.waiting()) ask("one"); return; }
+        if (speller == null) { reading = null; if (!speaker.waiting()) ask("one"); return; }
         boolean send = speller.dial(digits) == Speller.Did.SEND;
         put();
         if (send && !speller.text().trim().isEmpty()) send(); else write(true);
@@ -280,6 +291,7 @@ final class ScrollMode implements WatchMode {
             else if (count == 3 && to != null) VoiceNote.finish(false);
             return;
         }
+        if (reading != null) { if (count == 2) leave(); return; }
         if (apps != null) { card(true); return; } // opening an app takes a hold
         if (!usable()) { showApps(); return; }
         if (speller != null && count == 2) {
@@ -320,6 +332,7 @@ final class ScrollMode implements WatchMode {
             if (note < VoiceNote.SAVED) VoiceNote.finish(note != VoiceNote.WAIT); // nothing was said yet: cancel
             return false;
         }
+        if (reading != null) { leave(); return false; }
         if (recording && speller == null && !noStop) { ask("end"); return false; } // if that found no stop button, holding again exits
         if (apps != null) { if (!apps.isEmpty()) open(apps.get(app)); return false; }
         if (speller == null || !speller.typed || speller.text().trim().isEmpty()) return true;
@@ -369,6 +382,12 @@ final class ScrollMode implements WatchMode {
         if (command.startsWith("note ")) { to = null; card.show(part[2], part[3], true); return; }
         if (part[0].equals("R")) { recorder(part[1].equals("1")); return; }
         if (recording && part[0].equals("0") && command.matches("pause|resume|end")) pressed(command, part[2]);
+        if (part[0].equals("P")) { // a long text, to read in cards
+            reading = new Pages(new String(Base64.getDecoder().decode(part[1]), StandardCharsets.UTF_8), 0);
+            page(true);
+            return;
+        }
+        reading = null;
         if (part[0].equals("H")) { showApps(); return; }
         if (part[0].equals("N")) { if (apps != null) { apps = null; ask("move 0"); } return; }
         if (apps != null) return;
