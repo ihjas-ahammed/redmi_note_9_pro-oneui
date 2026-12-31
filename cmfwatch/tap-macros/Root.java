@@ -305,8 +305,8 @@ public final class Root {
             sh("am start-foreground-service -a " + mode + " -n dev.local.macros/.WatchKeys");
             return;
         }
-        String go = m.getProperty("cursor", ""); // dial 662 or 6621: the same mode, beginning in WhatsApp
-        if (go.matches("whatsapp|search")) {
+        String go = m.getProperty("cursor", ""); // dial 662, 6621 or 663: the same mode, beginning in WhatsApp or Claude
+        if (go.matches("whatsapp|search|claude")) {
             sh("am start-foreground-service -a cursor -n dev.local.macros/.WatchKeys --es go " + go);
             return;
         }

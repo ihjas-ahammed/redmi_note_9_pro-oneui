@@ -99,22 +99,23 @@ final class ScrollMode implements WatchMode {
         });
     }
 
-    /** Dial 662 or 6621: WhatsApp's list of chats, or its search. */
+    /** Dial 662, 6621 or 663: WhatsApp's list of chats, its search, or the sessions in Claude. */
     void go(String where) {
         if (busy()) return;
         boolean search = where.equals("search");
+        String name = where.equals("claude") ? "Claude" : "WhatsApp";
         speller = null;
-        card.show("Opening WhatsApp", search ? "Search" : "Chats", true);
+        card.show("Opening " + name, search ? "Search" : name.equals("Claude") ? "Sessions" : "Chats", true);
         io.execute(() -> {
             try {
                 if (!screen.prepare()) {
                     main.post(() -> { if (!closed) card.show("Lock screen stayed on", LockWidget.skipping(c) ? "Dial again to retry" : "Set your lock widget to OFF, then dial again", true); });
                     return;
                 }
-                main.post(() -> { if (!closed) { apps = null; ask(search ? "find" : "chats"); } });
+                main.post(() -> { if (!closed) { apps = null; ask(search ? "find" : name.equals("Claude") ? "sessions" : "chats"); } });
             } catch (Exception e) {
                 Log.w("ScrollMode", e);
-                main.post(() -> { if (!closed) card.show("Not opened", "WhatsApp", true); });
+                main.post(() -> { if (!closed) card.show("Not opened", name, true); });
             }
         });
     }

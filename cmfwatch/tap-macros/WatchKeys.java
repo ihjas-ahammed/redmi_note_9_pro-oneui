@@ -28,7 +28,7 @@ public final class WatchKeys extends Service {
     private volatile boolean closed;
     private long lastAction, deadline;
     private final Crown crown = new Crown();
-    private String opened; // 662 or 6621: "whatsapp" or "search", else null
+    private String opened; // 662, 6621 or 663: "whatsapp", "search" or "claude", else null
     private volatile WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 661 (Spotify) or 11 (Miles); shortcuts are paused while one is on
     private String modeName;
     private boolean testApps;
@@ -76,7 +76,7 @@ public final class WatchKeys extends Service {
             else if (mode != null && i.getAction().equals(modeName)) {
                 String to = i.getStringExtra("go");
                 // The same code again exits. 6621 is for searching once more.
-                if (to == null || !(mode instanceof ScrollMode) || to.equals("whatsapp") && to.equals(opened)) endMode(false);
+                if (to == null || !(mode instanceof ScrollMode) || !to.equals("search") && to.equals(opened)) endMode(false);
                 else ((ScrollMode) mode).go(opened = to);
             } else {
                 unlinger();

@@ -342,6 +342,13 @@ public final class ScreenCursor {
         if (command.equals("chats")) return chats("com.whatsapp") ? move(0) : "0\t0\tNot opened\tWhatsApp";
         if (command.equals("find")) return find("com.whatsapp", true);
         if (command.equals("one")) return one();
+        if (command.equals("sessions")) {
+            Root.sh("am start -W -a android.intent.action.VIEW -d https://claude.ai/code -p com.anthropic.claude");
+            settle(300, 2500);
+            synchronized (this) { current = null; index = -1; }
+            refresh();
+            return move(0);
+        }
         if (!command.equals("move 0") && !command.equals("rec")) chosen = null;
         if (command.equals("back")) {
             long before = SystemClock.uptimeMillis();

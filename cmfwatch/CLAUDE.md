@@ -219,6 +219,20 @@ User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in
 - **Call Toggles is built from smali** (`hotspot-bridge/app/build.sh`), because the 1.7 on the phone was newer than the Java here. `Fast.java` is compiled in; change the other classes in both places.
 - **[dial-gate](phone-fixes/dial-gate/) is active** since the reboot of 27 Dec: a shortcut code never becomes a call ("Shortcut without a call" under the log tag `CmfDial`). Call Toggles keeps its own list of such codes and only the Bluetooth app may ask it. A code that is not on the list yet goes out as a real call once, about 2 s, which the user heard as a music stutter. So `Floater.writeMeta` runs `Root codes` after every changed code. When writing `.meta` files by hand over adb, run it too.
 
+## Numbers dialled on the watch: check each one without a call (user's rules, 31 Dec 2026)
+
+He dialled 663 while it was only announced, and it rang as a real call.
+
+- **Before telling him about a code, check it without calling:** the code must be in `files/macros` on the phone, `Root codes` must have run, and the check below must say `taken=true`. A code that is only planned must be called planned, with "do not dial it yet".
+- **On this phone a number under 10 digits is never a real call, except emergency numbers.** Since Call Toggles 3.1 an unknown short number from the watch shows "is not a code" and calls nobody (`Fast.unknown`; it reads the list of codes anew first, and also ends the call if the answer came too late). Emergency numbers and India's help lines (`EMERGENCY`, `HELP`) always go through. The phone's own dialler is not touched.
+- **The check:** `bash hotspot-bridge/check/check.sh 663 664 100 9876543210` asks Call Toggles what it would do, as the Bluetooth app's uid, and never dials or runs anything. `taken=true` means no call. The provider answers nobody else; never loosen that. Never test by dialling.
+- Checked on 31 Dec with 29 numbers, 70 to 240 ms each (the Bluetooth app waits 900).
+- Check at least: every new code true; an unused short number true; 100, 101, 102, 108, 112 false; a 10-digit number false; 1, 8 and 35 false (they need their call).
+
+## Claude: 663 (Tap Macros 8.2, being built)
+
+Now it opens the Claude app's Code page in the crown mode (`cursor=claude`). Asked for: pick a session, then its latest output, whether it runs, write and send, attach files (the picker at Recents, 1 for the SD card). The app is Compose and has no element ids, so go by its descriptions: `Add files and more`, `Stop responding` (only while it runs), `Go back`, `Queue a message` in the text box. `ScreenCursor tree 40` (root) prints the page in front without touching it.
+
 ## WhatsApp: 662, 6621 and 1 (Tap Macros 8.0, Call Toggles 3.0, 31 Dec 2026)
 
 Asked for by the user, because the search and the message box can be many turns away.
@@ -246,7 +260,7 @@ The user finds letters by crown slow and asked to type with the watch's dial pad
 - **Do not go through Call Toggles' provider:** it needs READ_PRIVILEGED_PHONE_STATE, which Tap Macros cannot have. Version 7.7 tried; the prompt showed, the link never connected and the user's first words went out as real calls. A test as root skips that permission, so test with the real app: `-a link` (root) acts as if a box had just closed. Text boxes get the crown's letters unless root and Call Toggles are there.
 - **Without a call:** DialGate in the patched Bluetooth app let only 1 to 8 plain digits through, so `**` started as a call for about a second. The pattern is now `[0-9*#]{1,40}`. **Installed on 31 Dec, but it loads only when the Bluetooth app starts anew: the user restarts by himself, do not do it for him.** Check: `CmfDial` logs "Shortcut without a call" for a dial with `*`. Until then `Fast.handle` still ends such a call at once. The old files are in `/data/adb/backup-20261231` on the phone.
 - **Replacing `cmf-presenter.sh`:** its running copy keeps the deleted file open, and `/vendor/odm` then cannot go back to read-only ("busy"). `stop cmf-presenter`, unmount the old APK in zygote64's mount namespace, remount read-only, `start cmf-presenter`. The running Bluetooth is not touched.
-- **Emergency numbers are never taken**, on purpose. 100, 101, 102, 108, 112 dialled as text would be real calls, so numbers are typed with 0 in front (0100), and amounts in 11 stay with the crown. The phone itself knows only 112 and 911 as such; no 2-9 word is one.
+- **Emergency numbers are never taken**, on purpose (`Fast.EMERGENCY`; until Call Toggles 3.1 an open text box did take 100, 101, 102 and 108). 100, 101, 102, 108, 112 dialled as text would be real calls, so numbers are typed with 0 in front (0100), and amounts in 11 stay with the crown. The phone itself knows only 112 and 911 as such; no 2-9 word is one.
 - Switch: Keys tab, **Type by dialling** (`typing` preferences, `keypad`).
 
 ## Photo on the watch: dial 77 (Tap Macros 7.2, 27 Dec 2026)

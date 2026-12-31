@@ -43,7 +43,7 @@ final class Fast {
             // The file counts only while the process that wrote it runs.
             String[] s = AdbShell.run("read s p t < " + BOX + " && grep -q '^dev.local.macros' /proc/$p/cmdline && echo \"box $s $t\"", 2000).trim().split(" ");
             if (s.length != 3 || !s[0].equals("box")) return false;
-            if (c.getSystemService(TelephonyManager.class).isEmergencyNumber(code)) return false;
+            if (emergency(c, code)) return false;
             if (s[1].equals("1")) return true;
             if (s[1].equals("3") && code.equals("1")) return true; // 66 is on, where 1 is search, write or actions
             // Closed: only what is no shortcut of any kind and too short for somebody's number.
@@ -76,13 +76,14 @@ final class Fast {
     /** Reads which codes are plain ones. Runs when the app starts and after each shortcut. */
     static void refresh(Context c) {
         if (c == null) return;
-        new Thread(() -> {
+        new Thread(() -> read(c), "codes").start();
+    }
+    private static void read(Context c) {
             try {
                 String out = AdbShell.run("cd " + DIR + " && grep -H -E '^(number|" + NEEDS_CALL + ")=' *.meta; echo done", 8000);
                 if (out.endsWith("done")) store(c).edit().putString("plain", String.join(",", plain(out)))
                         .putString("all", out.replaceAll("(?m)^.*[.]meta:number=([0-9]+)\\s*$", "$1,").replaceAll("(?m)^[^,]*$|\\s", "")).apply();
             } catch (Exception e) { Log.w(TAG, "codes: " + e); }
-        }, "codes").start();
     }
 
     static java.util.Set<String> plain(String grep) {
@@ -110,7 +111,7 @@ final class Fast {
         Context c = r.getApplicationContext();
         if (uri == null || !"tel".equals(uri.getScheme())) return false;
         String code = uri.getSchemeSpecificPart(), built = Redirect.commandFor(uri, c.getApplicationInfo().sourceDir);
-        boolean word = word(c, code);
+        boolean word = word(c, code) || fromWatch(code) && !quick(c, code) && unknown(c, code);
         if (!word && !quick(c, code)) return false;
 
         CountDownLatch told = hidden = new CountDownLatch(1);
@@ -149,9 +150,39 @@ final class Fast {
             for (String p : store(c).getString("plain", "").split(",")) known |= p.equals(code);
             if (!known || code.equals("1") || code.equals("8") || code.startsWith("00")) { refresh(c); return false; }
         }
-        try { return !c.getSystemService(TelephonyManager.class).isEmergencyNumber(code); }
+        try { return !emergency(c, code); }
         catch (RuntimeException e) { return false; }
     }
+
+    // The phone itself knows only 112 and 911.
+    private static final java.util.Set<String> EMERGENCY = java.util.Set.of("100", "101", "102", "108", "112", "911"),
+            // India's other help lines: always real calls unless a shortcut or a text box has that number
+            HELP = java.util.Set.of("103", "104", "109", "139", "181", "1033", "1070", "1073", "1077", "1078", "1090", "1091", "1096", "1098", "1099", "1930", "14416", "14567");
+    private static boolean emergency(Context c, String code) {
+        return EMERGENCY.contains(code) || c.getSystemService(TelephonyManager.class).isEmergencyNumber(code);
+    }
+
+    private static boolean listed(Context c, String code) { return java.util.Arrays.asList(store(c).getString("all", "").split(",")).contains(code); }
+
+    /**
+     * True for a short number from the watch that is nothing: no shortcut and no help line. It must not become a call,
+     * since this phone's owner never calls a number under 10 digits except in an emergency.
+     */
+    private static boolean unknown(Context c, String code) {
+        if (!code.matches("[0-9*#]{1,9}") || code.startsWith("00") || code.equals("1") || code.equals("8") || HELP.contains(code)
+                || Redirect.commandFor(Uri.fromParts("tel", code, null), "") != null) return false;
+        try {
+            if (emergency(c, code)) return false;
+            if (listed(c, code)) return false; // a shortcut that needs its call
+            Thread look = new Thread(() -> read(c), "codes now"); // it may be newer than the list
+            look.start();
+            look.join(1500);
+        } catch (Exception e) { return false; }
+        return !listed(c, code);
+    }
+    private static volatile String asked = ""; // what the watch dialled last, in case the answer came too late and the call began
+    private static volatile long askedAt = -100000;
+    private static boolean fromWatch(String code) { return code != null && code.equals(asked) && SystemClock.elapsedRealtime() - askedAt < 6000; }
 
     /** Asked by the patched Bluetooth app (phone-fixes/dial-gate) before a watch dial becomes a call. */
     static Bundle gate(Context c, String method, String code) {
@@ -159,13 +190,18 @@ final class Fast {
         long id = Binder.clearCallingIdentity();
         try {
             Bundle b = new Bundle();
-            if ("quick".equals(method)) b.putBoolean("quick", word(c, code) || quick(c, code));
+            if ("quick".equals(method)) {
+                asked = code;
+                askedAt = SystemClock.elapsedRealtime();
+                b.putBoolean("quick", word(c, code) || quick(c, code) || unknown(c, code) || quick(c, code)); // quick again: unknown reads the list anew
+            }
             else if ("run".equals(method) && word(c, code)) type(code);
             else if ("run".equals(method) && quick(c, code)) {
                 String built = Redirect.commandFor(Uri.fromParts("tel", code, null), c.getApplicationInfo().sourceDir);
                 Log.w(TAG, "no-call shortcut");
                 work(c, code, built, Dark.begin(c, built == null));
-            } else return null;
+            } else if ("run".equals(method) && unknown(c, code)) { Log.w(TAG, "no such code"); type(code); } // shows a card
+            else return null;
             return b;
         } finally { Binder.restoreCallingIdentity(id); }
     }

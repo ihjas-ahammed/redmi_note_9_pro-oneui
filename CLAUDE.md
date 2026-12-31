@@ -3,6 +3,9 @@
 Start with `README.md`; then `cmfwatch/CLAUDE.md` (watch), `app-volume/README.md`, `dualboot/README.md` (Cheip OS beside One UI).
 Work on `main`, never on a branch. Save and push at the end of every round. This repository is public: no private data in it.
 
+**Watch numbers:** check every dial code on the phone without calling before you name it to him; under 10 digits only emergency numbers may ever become a call
+(`cmfwatch/CLAUDE.md`, "Numbers dialled on the watch").
+
 ## Private files needed for the work
 
 They are **on the phone itself**, readable by root only: look there first (adb over Tailscale, `adb root`), not in Google Drive.

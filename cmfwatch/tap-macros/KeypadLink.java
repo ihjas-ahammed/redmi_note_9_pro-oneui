@@ -82,7 +82,7 @@ final class KeypadLink {
         NotificationManager nm = from.getSystemService(NotificationManager.class);
         nm.cancel(51);
         nm.notify(51, new Notification.Builder(from, channel).setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setTimeoutAfter(10000)
-                .setContentTitle("Keyboard is closed").setContentText("Nothing was typed or called. Open a text box first.").build());
+                .setContentTitle("Nothing was called").setContentText((digits.length() < 10 ? digits + " is not a code" : "Not a code") + ", and no text box is open.").build());
     }
 
     /** Root test: behaves as if a text box had been open and just closed. */

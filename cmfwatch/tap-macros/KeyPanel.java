@@ -27,6 +27,7 @@ final class KeyPanel {
         all.put("Watch_Scroll_Mode", new String[]{"66", "cursor", "1"});
         all.put("Watch_WhatsApp", new String[]{"662", "cursor", "whatsapp"});
         all.put("Watch_WhatsApp_Search", new String[]{"6621", "cursor", "search"});
+        all.put("Watch_Claude", new String[]{"663", "cursor", "claude"});
         all.put("Watch_Reply_Mode", new String[]{"33", "reply", "1"});
         all.put("Watch_Books_Mode", new String[]{"44", "books", "1"});
         all.put("Watch_Spotify_Mode", new String[]{"661", "spotify", "1"});

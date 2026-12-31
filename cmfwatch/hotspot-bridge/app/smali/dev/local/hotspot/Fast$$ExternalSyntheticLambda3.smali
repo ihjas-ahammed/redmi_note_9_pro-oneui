@@ -36,7 +36,7 @@
 
     iget-object v1, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$1:Ljava/lang/String;
 
-    invoke-static {v0, v1}, Ldev/local/hotspot/Fast;->lambda$work$6(Landroid/content/Context;Ljava/lang/String;)V
+    invoke-static {v0, v1}, Ldev/local/hotspot/Fast;->lambda$work$7(Landroid/content/Context;Ljava/lang/String;)V
 
     return-void
 .end method
