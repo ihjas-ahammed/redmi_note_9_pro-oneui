@@ -73,7 +73,7 @@ final class Guide {
         move(chats, "Chats", "Search first, then your recent chats");
         move(chats, "Search", "Type, then hold: the matching chats");
         move(chats, "In a chat", "Newest message. Turn back for older, on for the message box and voice message");
-        move(chats, "Dial 1", "In the chats: search, however far down you are. In a chat: the message box. After a click on a message: Forward, Share, Reply and so on");
+        move(chats, "Dial 1", "In the chats: search, however far down you are. In a chat: the message box. After a click on a message: Forward (click names, then Send), Share to an app such as Claude, Reply and so on");
         LinearLayout life = card("Miles in 11", "Turn picks, click does what the card says, 2 clicks or hold go back.");
         move(life, "Task", "Start it, then each click checks the current step and shows the next. Turn on for a new next step, finish and stop");
         move(life, "Goals", "Click checks one or counts +1. A time goal opens its task");

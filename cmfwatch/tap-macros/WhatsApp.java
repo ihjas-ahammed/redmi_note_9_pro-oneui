@@ -163,6 +163,7 @@ final class WhatsApp {
     }
 
     private static void list(Found f, List<ScreenCursor.Item> out, ScreenCursor.Shape shape) {
+        if (f.field != null && id(f.field).equals("search_input")) { f.picker = false; f.send = null; } // that button asks Meta AI
         shape.view = f.picker || f.send != null ? "pick" : f.field != null ? "search" : "list"; // pick: whom to forward to
         if (f.send != null) out.add(item(f.send, "Send", "Send"));
         AccessibilityNodeInfo search = f.field != null ? f.field : f.search == null ? null : press(f.search);
@@ -220,6 +221,11 @@ final class WhatsApp {
             ScreenCursor.Item it = item(n, name, "Action");
             if (id(n).equals("action_mode_close_button")) { cancel = it; it.label = "Cancel"; } else all.add(it);
         }
+        // WhatsApp shares no plain text to other apps, so this copies it and does.
+        AccessibilityNodeInfo copy = null;
+        boolean shares = false;
+        for (ScreenCursor.Item it : all) { if (it.label.equals("Copy")) copy = it.node; shares |= it.label.startsWith("Share"); }
+        if (copy != null && !shares) all.add(item(copy, SHARE, "Action"));
         all.sort((x, y) -> rank(x.label) - rank(y.label));
         out.addAll(all);
         if (cancel != null) out.add(cancel);
@@ -228,6 +234,7 @@ final class WhatsApp {
         note(root, "actions", out);
         return !out.isEmpty();
     }
+    static final String SHARE = "Share to an app";
     static int rank(String label) {
         String s = label.toLowerCase(Locale.ROOT);
         return s.startsWith("forward") ? 0 : s.startsWith("share") ? 1 : s.startsWith("reply") ? 2 : s.startsWith("more") ? 3 : 4;

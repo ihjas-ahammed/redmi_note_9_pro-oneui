@@ -152,12 +152,8 @@ public final class ScreenCursor {
         for (int i = 0; i < 25; i++) handle("move 2");
         say("far down, search in the list: " + (first("Search") != null), "");
         say("1", handle("one"));
-        for (int i = 0; i < 8; i++) {
-            Thread.sleep(300);
-            say("  " + i * 300 + " ms: keyboard " + keyboardOpen() + ", box " + (box() != null), "");
-        }
-        System.out.println(put(chat).startsWith("K") ? "put" : "not put");
-        for (int i = 0; i < 4; i++) { Thread.sleep(300); say("  box " + (box() != null), ""); }
+        put(chat);
+        Thread.sleep(1500);
         say("typed", send());
         Item row = null;
         synchronized (this) { for (Item it : items) if (it.kind.equals("Chat") && it.label.equals(chat) && row == null) row = it; }
@@ -167,28 +163,41 @@ public final class ScreenCursor {
         for (int i = 0; i < 6; i++) handle("move -3");
         say("1 after scrolling up", handle("one"));
         say("hide", handle("hide"));
-        Item message = first("Message");
-        if (message == null) { System.out.println("no message"); return; }
-        synchronized (this) { current = message; index = items.indexOf(message); }
-        say("click", handle("click"));
-        say("1 for actions", handle("one"));
-        if (!shows("actions")) return;
-        for (Item it : items) System.out.println("   action: " + it.label);
-        Item more = null;
-        for (Item it : items) if (it.label.toLowerCase(Locale.ROOT).startsWith("more")) more = it;
-        if (more != null) {
-            say("more", press(more, ""));
-            for (Item it : items) if (!it.kind.matches("Message|Chat")) System.out.println("   more: " + it.kind + " " + it.label);
-            Root.sh("input keyevent 4");
-            Thread.sleep(700);
-            refresh();
+        for (String step : new String[]{"Forward", WhatsApp.SHARE}) {
+            Item message = null;
+            for (int i = 0; i < 12 && message == null; i++) { // one of your own, which can be forwarded
+                synchronized (this) { for (Item it : items) if (it.kind.equals("Message") && it.label.startsWith("You: ")) message = it; }
+                if (message == null) page(true);
+            }
+            if (message == null) { System.out.println("no message of yours"); return; }
+            synchronized (this) { current = message; index = items.indexOf(message); }
+            say("click", handle("click"));
+            say("1 for actions", handle("one"));
+            if (!shows("actions")) return;
+            StringBuilder all = new StringBuilder();
+            Item want = null;
+            for (Item it : items) { all.append(" / ").append(it.label); if (it.label.startsWith(step)) want = it; }
+            System.out.println("   actions:" + all);
+            if (want == null) { System.out.println("no " + step); handle("back"); continue; }
+            String reply = press(want, "");
+            for (int i = 0; i < 10 && step.equals("Forward") && !shows("pick"); i++) { Thread.sleep(150); reply = handle("move 0"); }
+            say(step, reply);
+            AccessibilityNodeInfo root = front();
+            System.out.println("   in " + (root == null ? "nothing" : root.getPackageName()) + ", Claude is number " + (1 + pick(labels(), ".*claude.*")));
+            if (shows("pick")) { // chooses yourself or the AI, then leaves without sending
+                Item who = null;
+                synchronized (this) { for (Item it : items) if (it.kind.equals("Chat") && (it.label.endsWith("(You)") || it.label.equals(chat))) who = it; }
+                if (who == null) System.out.println("   neither you nor the AI on this page");
+                else say("   chosen", press(who, ""));
+            }
+            for (int i = 0; i < 4 && !isChat(); i++) handle("back");
+            say("   left", "");
         }
-        Item forward = shows("actions") && items.get(0).label.startsWith("Forward") ? items.get(0) : null;
-        if (forward != null) {
-            say("forward", press(forward, ""));
-            for (int i = 0; i < 10 && !shows("pick"); i++) { Thread.sleep(150); refresh(); }
-            say("picker", handle("move 0"));
-        }
+    }
+    private synchronized List<String> labels() {
+        List<String> all = new ArrayList<>();
+        for (Item it : items) all.add(it.label);
+        return all;
     }
 
     private void say(String step, String reply) {
@@ -405,6 +414,22 @@ public final class ScreenCursor {
             }
             if (!it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 tap(it);
+        }
+        if (it.kind.equals("Action") && it.label.equals(WhatsApp.SHARE)) {
+            Thread.sleep(300);
+            Root.sh("am start -n dev.local.macros/.TextShare");
+            for (int i = 0; i < 20; i++) {
+                Thread.sleep(150);
+                AccessibilityNodeInfo root = front();
+                String app = root == null ? "" : String.valueOf(root.getPackageName());
+                if (app.isEmpty() || WhatsApp.is(app) || app.equals("dev.local.macros")) continue;
+                settle(200, 1200);
+                synchronized (this) { current = null; index = -1; }
+                refresh();
+                int claude = pick(labels(), "claude.*");
+                return claude < 0 ? move(0) : select(claude);
+            }
+            return "0\t0\tNot shared\tNo list of apps came up";
         }
         long before = SystemClock.uptimeMillis();
         while (lastEvent < before && SystemClock.uptimeMillis() - before < 250) Thread.sleep(10);

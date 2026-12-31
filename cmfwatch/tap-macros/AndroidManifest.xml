@@ -34,6 +34,7 @@
   </activity>
   <activity android:name=".LinkStart" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="dev.local.macros.link" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"/>
   <activity android:name=".MilesShare" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+  <activity android:name=".TextShare" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
   <provider android:name=".AudioShare" android:authorities="dev.local.macros.audio" android:exported="false" android:grantUriPermissions="true"/>
   <service android:name="dev.local.watchrecorder.LocalLink" android:exported="true" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
    <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>

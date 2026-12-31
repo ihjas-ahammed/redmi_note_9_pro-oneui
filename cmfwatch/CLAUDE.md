@@ -225,10 +225,13 @@ Asked for by the user, because the search and the message box can be many turns 
 
 - `662` starts 66 in WhatsApp's chats, `6621` in its search (`cursor=whatsapp|search` in the `.meta`, `ScrollMode.go`). Another 662 exits, another 6621 searches again.
 - **Dialling `1`** (`ScreenCursor.one`): in the chats the search; in a chat the message box; right after a click on a message its long-press actions, Forward and Share first; 1 again there: write instead. In other apps the first text box. With a text box open 1 is still a full stop.
+- **Actions** come from `action_mode_bar`. WhatsApp has no Share for plain text, so "Share to an app" presses its Copy and `TextShare` offers what was just copied (this replaces the clipboard); the crown starts on Claude. Messages from Meta AI have no Forward in that bar, his own and other people's do.
+- **Forward:** a click on a name chooses it, and Send comes first in the list. The `send` button on the search page asks Meta AI: never list it.
 - **Route of the 1:** `KeypadLink` writes state 3 while `WatchMode.one()` is true, and only then does `Fast.word` keep 1 from being Music.
 - **Taps are `input mouse tap`:** a finger tap injected while the phone is covered (pocket, face down) brings up Samsung's accidental touch screen (`UnintentionalLcdOn`), which takes the focus and stays. Checked on the phone: finger yes, mouse no.
 - **Back to the top:** the Chats tab pressed again. A fresh start of WhatsApp goes on loading for a moment and closes a search opened too early.
-- Test (root): `app_process /system/bin dev.local.macros.ScreenCursor onetest "Meta AI"` with `CLASSPATH` set to the app. It takes the screen for 40 s, opens only that chat (no read receipts for people) and never sends.
+- Test (root): `app_process /system/bin dev.local.macros.ScreenCursor onetest "Meta AI"` with `CLASSPATH` set to the app. It takes the screen for 40 s, opens only that chat (no read receipts for people), chooses only himself or the AI in Forward, and never sends.
+- **Checked with it on 31 Dec, WhatsApp 2.26.49:** search from far down, message box, actions, Forward up to Send, the share list with Claude; and 662, 1 and 662 through the real service and Call Toggles. **Not yet:** dialled on the watch by the user, a message really forwarded, or one shared into Claude.
 
 ## Dial keyboard (Tap Macros 7.9, Call Toggles 2.9, 31 Dec 2026, experimental, on by default)
 
