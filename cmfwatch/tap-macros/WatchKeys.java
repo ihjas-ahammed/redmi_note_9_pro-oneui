@@ -28,7 +28,7 @@ public final class WatchKeys extends Service {
     private volatile boolean closed;
     private long lastAction, deadline;
     private final Crown crown = new Crown();
-    private WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 661 (Spotify) or 11 (Miles); shortcuts are paused while one is on
+    private volatile WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 661 (Spotify) or 11 (Miles); shortcuts are paused while one is on
     private String modeName;
     private boolean testApps;
     private boolean modeOnly; // shortcuts were off when the mode started
@@ -169,7 +169,7 @@ public final class WatchKeys extends Service {
     void finish(String message) {
         if (closed) return;
         closed = true;
-        if (mode != null) { mode.close(false); mode = null; }
+        if (mode != null) { mode.close(false); mode = null; KeypadLink.stop(); }
         if (announced) { buzz(false); ping(false); }
         if (run) offNotice();
         main.removeCallbacksAndMessages(null);
@@ -236,6 +236,7 @@ public final class WatchKeys extends Service {
 
     private void startMode(String name) {
         modeName = name;
+        KeypadLink.start(this, CHANNEL, () -> mode);
         if (name.equals("reply")) mode = new ReplyMode(this, CHANNEL, () -> { if (mode instanceof ReplyMode) endMode(false); });
         else if (name.equals("books")) mode = new BooksMode(this, CHANNEL, crown, () -> { if (mode instanceof BooksMode) endMode(false); });
         else if (name.equals("spotify")) mode = new SpotifyMode(this, CHANNEL, crown);
@@ -248,6 +249,7 @@ public final class WatchKeys extends Service {
     private void endMode(boolean held) {
         mode.close(held);
         mode = null;
+        KeypadLink.stop();
         if (held) linger(modeName);
         else modeOver();
     }

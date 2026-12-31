@@ -3,46 +3,36 @@
 .source "D8$$SyntheticClass"
 
 # interfaces
-.implements Ljava/lang/Runnable;
+.implements Ljava/util/concurrent/Callable;
 
 
 # instance fields
-.field public final synthetic f$0:[Ldev/local/hotspot/Dark$Session;
-
-.field public final synthetic f$1:Landroid/content/Context;
-
-.field public final synthetic f$2:Ljava/lang/String;
+.field public final synthetic f$0:Landroid/content/Context;
 
 
 # direct methods
-.method public synthetic constructor <init>([Ldev/local/hotspot/Dark$Session;Landroid/content/Context;Ljava/lang/String;)V
+.method public synthetic constructor <init>(Landroid/content/Context;)V
     .locals 0
 
     .line 0
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
-    iput-object p1, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$0:[Ldev/local/hotspot/Dark$Session;
-
-    iput-object p2, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$1:Landroid/content/Context;
-
-    iput-object p3, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$2:Ljava/lang/String;
+    iput-object p1, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$0:Landroid/content/Context;
 
     return-void
 .end method
 
 
 # virtual methods
-.method public final run()V
-    .locals 3
+.method public final call()Ljava/lang/Object;
+    .locals 1
 
     .line 0
-    iget-object v0, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$0:[Ldev/local/hotspot/Dark$Session;
+    iget-object v0, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$0:Landroid/content/Context;
 
-    iget-object v1, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$1:Landroid/content/Context;
+    invoke-static {v0}, Ldev/local/hotspot/Fast;->lambda$handle$1(Landroid/content/Context;)Landroid/media/AudioManager;
 
-    iget-object v2, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda3;->f$2:Ljava/lang/String;
+    move-result-object v0
 
-    invoke-static {v0, v1, v2}, Ldev/local/hotspot/Fast;->lambda$handle$2([Ldev/local/hotspot/Dark$Session;Landroid/content/Context;Ljava/lang/String;)V
-
-    return-void
+    return-object v0
 .end method

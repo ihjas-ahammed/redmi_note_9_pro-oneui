@@ -219,6 +219,17 @@ User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in
 - **Call Toggles is built from smali** (`hotspot-bridge/app/build.sh`), because the 1.7 on the phone was newer than the Java here. `Fast.java` is compiled in; change the other classes in both places.
 - **[dial-gate](phone-fixes/dial-gate/) is active** since the reboot of 27 Dec: a shortcut code never becomes a call ("Shortcut without a call" under the log tag `CmfDial`). Call Toggles keeps its own list of such codes and only the Bluetooth app may ask it. A code that is not on the list yet goes out as a real call once, about 2 s, which the user heard as a music stutter. So `Floater.writeMeta` runs `Root codes` after every changed code. When writing `.meta` files by hand over adb, run it too.
 
+## Dial keyboard (Tap Macros 7.7, Call Toggles 2.5, 31 Dec 2026, experimental, on by default)
+
+The user finds letters by crown slow and asked to type with the watch's dial pad: every word is dialled as a call, 0 space, * delete, # send, 1 symbols, the crown stays for moving around. **Host tests only so far; not tried on the watch.**
+
+- `Keypad.read` turns a dial into texts, best first: one press per letter, `Words.keypad` ranks the words (the user's own words, Gboard's, the list), then a spelling by letter pairs and the old way (44 33 555 555 666). The last one is the number itself. A space between two dials comes by itself, except after deleting.
+- `Speller` does both keyboards. With `Speller.keypad` set, `dial` adds text, `turn` only picks another word for 12 s after a dial, and `click` does nothing, because the user presses the crown and scrolls to reach the dial pad.
+- **Route:** `KeypadLink` (binder) is handed to Call Toggles' provider (`keypad`) when a mode starts. `Fast.word` asks it for every dial: 1 a box is open, 2 closed less than a minute ago (then a late word is dropped with a card instead of being called), 0 not ours. While a box is open, 66 and the other codes are letters.
+- **Without a call:** up to 8 plain digits, through DialGate. `*`, `#` and longer dials do not match DialGate's pattern in the patched Bluetooth app, so they start as a call that `Fast.handle` ends at once. If that disturbs, widen the pattern there to `[0-9*#]{1,40}` (new hash in `presenter.sh`, needs a restart of Bluetooth).
+- **Emergency numbers are never taken**, on purpose. 100, 101, 102, 108, 112 dialled as text would be real calls, so numbers are typed with 0 in front (0100), and amounts in 11 stay with the crown.
+- Switch: Keys tab, **Type by dialling** (`typing` preferences, `keypad`).
+
 ## Photo on the watch: dial 77 (Tap Macros 7.2, 27 Dec 2026)
 
 The user's codes: `77` or `771` the newest gallery picture, `772` to `779` the ones before it, one more digit zooms in at that place of the dial pad (`2 4 5 6 8`: `7715` is the middle of the newest), `770` removes it. Wanted: at most 10 seconds, always the same (6th) place, other faces untouched, no crash. Defined once in `KeyPanel.dialCodes()`.

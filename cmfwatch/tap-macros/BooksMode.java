@@ -33,7 +33,7 @@ final class BooksMode implements WatchMode {
     private List<Book> all = new ArrayList<>(), list = new ArrayList<>();
     private boolean results; // list holds what a search found
     private int at;          // list.size() is Search in the main list
-    private Speller speller;
+    private volatile Speller speller;
     private Book open;       // the one being read
     private Pages text;      // non-null once it is on the screen
     private final Map<Integer, String> about = new HashMap<>(); // the place of each page, such as p12/340
@@ -95,12 +95,13 @@ final class BooksMode implements WatchMode {
         show(now);
     }
 
-    private void write(boolean now) { card.show(speller.line(), "Search books · click adds · hold searches", now); }
+    private void write(boolean now) { card.show(speller.line(), speller.help("Search books", "hold searches"), now); }
 
     /** Letters that lead to a title you own come first. */
     private Speller.Guess titles() {
         List<String> words = new ArrayList<>();
         for (Book b : all) words.addAll(Arrays.asList(b.title.toLowerCase(Locale.ROOT).split("[^a-z]+")));
+        Typing.words(c).gboard(String.join(" ", words)); // so that they can be dialled
         return (start, first) -> {
             int[] n = new int[27];
             for (String w : words) if (!w.isEmpty() && w.startsWith(start)) n[w.length() == start.length() ? 26 : w.charAt(start.length()) - 'a']++;
@@ -255,7 +256,7 @@ final class BooksMode implements WatchMode {
 
     @Override public void turn(int steps) {
         touched();
-        if (speller != null) { speller.turn(steps); write(false); return; }
+        if (speller != null) { if (speller.turn(steps)) write(false); return; }
         if (open != null) {
             main.removeCallbacks(single); // pressed a little while turning: that is one step
             step(steps > 0);
@@ -267,6 +268,12 @@ final class BooksMode implements WatchMode {
         show(false);
     }
 
+    @Override public boolean typing() { return speller != null; }
+    @Override public void dial(String digits) {
+        touched();
+        if (speller.dial(digits) == Speller.Did.SEND) search(); else write(true);
+    }
+
     @Override public void click(int count) {
         touched();
         if (speller != null) {
@@ -276,6 +283,7 @@ final class BooksMode implements WatchMode {
             switch (speller.click()) {
                 case SEND: search(); break;
                 case LEAVE: home(true); break;
+                case NOTHING: break;
                 default: write(true);
             }
             return;

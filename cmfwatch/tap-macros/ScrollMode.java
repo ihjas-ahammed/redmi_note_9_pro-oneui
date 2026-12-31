@@ -23,7 +23,7 @@ final class ScrollMode implements WatchMode {
     private final AtomicInteger turns = new AtomicInteger();
     private final HelperLink helper;
     private final Screen screen;
-    private Speller speller; // non-null while typing; main thread only
+    private volatile Speller speller; // non-null while typing; main thread only
     private String field = "", original = "";
     private long checked;
     private java.util.List<Apps.App> apps; // non-null on the home screen or with the screen off
@@ -225,8 +225,10 @@ final class ScrollMode implements WatchMode {
             return;
         }
         if (speller != null) {
-            speller.turn(step);
-            write(false);
+            if (speller.turn(step)) {
+                write(false);
+                if (Speller.keypad != null) { main.removeCallbacks(put); main.postDelayed(put, 400); }
+            }
             long now = SystemClock.elapsedRealtime();
             if (now - checked > 2000) { checked = now; ask("check"); } // the box may have been closed on the phone
             return;
@@ -236,6 +238,13 @@ final class ScrollMode implements WatchMode {
             int n = turns.getAndSet(0);
             if (n != 0) command("move " + n);
         });
+    }
+
+    @Override public boolean typing() { return speller != null; }
+    @Override public void dial(String digits) {
+        boolean send = speller.dial(digits) == Speller.Did.SEND;
+        put();
+        if (send && !speller.text().trim().isEmpty()) send(); else write(true);
     }
 
     @Override public void click(int count) {
@@ -265,6 +274,7 @@ final class ScrollMode implements WatchMode {
         switch (speller.click()) {
             case SEND: if (speller.typed) send(); else write(true); break;
             case LEAVE: speller = null; ask("hide"); break;
+            case NOTHING: break;
             default: put(); write(true);
         }
     }
@@ -292,11 +302,16 @@ final class ScrollMode implements WatchMode {
         return false;
     }
 
-    private void write(boolean now) { card.show(speller.line(), field + " · click adds · hold sends", now); }
+    private void write(boolean now) { card.show(speller.line(), speller.help(field, "hold sends"), now); }
 
-    private void put() { ask("set " + Base64.getEncoder().encodeToString(speller.text().getBytes(StandardCharsets.UTF_8))); }
+    private final Runnable put = () -> { if (!closed && speller != null) put(); }; // after a turn that picked another word
+    private void put() {
+        main.removeCallbacks(put);
+        ask("set " + Base64.getEncoder().encodeToString(speller.text().getBytes(StandardCharsets.UTF_8)));
+    }
 
     private void send() {
+        if (main.hasCallbacks(put)) put();
         ask("send");
     }
 

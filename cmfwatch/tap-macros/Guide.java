@@ -89,7 +89,17 @@ final class Guide {
         move(rec, "Hold", "Send, or finish the recording. Before you have spoken it cancels");
         move(rec, "Turn", "In other apps: pick a button yourself, such as pause or stop, then click it. Offered when none is found");
         move(rec, "3 clicks", "Throw the voice message away");
-        LinearLayout type = card("Crown keyboard", "Used by 33, by the search in 44 and by text boxes in 66. Letters come likeliest first, learned from Gboard and from how you begin your replies. After them come numbers, then symbols.");
+        LinearLayout dial = card("Dial keyboard", "New, being tried. With a text box open in 66, 33, 44 or 11, open the watch's dial pad, enter a word and press call. Nothing is called. One press per letter: 4663 is good. Switch it off in the Keys tab.");
+        move(dial, "2 – 9", "Letters. The likeliest word is taken; the old way, 44 33 555 555 666, also works");
+        move(dial, "Turn", "Right after a word: another word for the same keys. One turn back is the number itself");
+        move(dial, "0", "Space. Between two dials a space comes by itself");
+        move(dial, "1", "Full stop. 11 comma, 111 ?, 1111 !, 11111 '");
+        move(dial, "*", "Deletes one letter, ** two");
+        move(dial, "#", "Sends. Also right after a word: 4663#");
+        move(dial, "Numbers", "Put 0 first: 0100 types 100. Never dial 100, 101, 102, 108 or 112 alone: those are real emergency calls");
+        move(dial, "Crown", "Hold sends, 2 clicks delete a letter, 3 cancel. A single click does nothing");
+        move(dial, "Codes", "While a text box is open, 66 and the other codes are letters. Close the box first");
+        LinearLayout type = card("Crown keyboard", "When the dial keyboard is off, and for amounts in 11. Used by 33, by the search in 44 and by text boxes in 66. Letters come likeliest first, learned from Gboard and from how you begin your replies. After them come numbers, then symbols.");
         move(type, "Turn", "Change the letter in [ ]");
         move(type, "Click", "Add it");
         move(type, "2 clicks", "Quickly: delete the last letter, or go back if there is none");

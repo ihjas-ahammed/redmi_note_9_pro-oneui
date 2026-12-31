@@ -7,17 +7,17 @@
 
 
 # instance fields
-.field public final synthetic f$0:Landroid/content/Context;
+.field public final synthetic f$0:Ljava/util/concurrent/FutureTask;
 
 
 # direct methods
-.method public synthetic constructor <init>(Landroid/content/Context;)V
+.method public synthetic constructor <init>(Ljava/util/concurrent/FutureTask;)V
     .locals 0
 
     .line 0
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
-    iput-object p1, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda0;->f$0:Landroid/content/Context;
+    iput-object p1, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda0;->f$0:Ljava/util/concurrent/FutureTask;
 
     return-void
 .end method
@@ -28,9 +28,9 @@
     .locals 1
 
     .line 0
-    iget-object v0, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda0;->f$0:Landroid/content/Context;
+    iget-object v0, p0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda0;->f$0:Ljava/util/concurrent/FutureTask;
 
-    invoke-static {v0}, Ldev/local/hotspot/Fast;->lambda$refresh$0(Landroid/content/Context;)V
+    invoke-static {v0}, Ldev/local/hotspot/Fast;->lambda$handle$3(Ljava/util/concurrent/FutureTask;)V
 
     return-void
 .end method

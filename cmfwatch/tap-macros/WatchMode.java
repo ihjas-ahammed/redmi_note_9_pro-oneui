@@ -10,6 +10,9 @@ interface WatchMode {
     void click(int count);
     /** The last double click turned out to be the start of a hold: take it back if possible. */
     default void notDouble() {}
+    /** A text box is open, so a number dialled on the watch is text for it. May be asked from any thread. */
+    default boolean typing() { return false; }
+    default void dial(String digits) {}
     /** Crown held. True when that should end the mode. */
     boolean hold();
     /** The power button was pressed: end without touching what is on the screen. Called before close. */

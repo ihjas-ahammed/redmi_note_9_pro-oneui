@@ -60,6 +60,9 @@ final class MilesMode implements WatchMode, MilesMenu.Host {
         menu.turn(steps);
     }
 
+    @Override public boolean typing() { return menu.words(); }
+    @Override public void dial(String digits) { touched(); menu.dial(digits); }
+
     @Override public void click(int count) {
         if (resting()) return;
         left = skip = false;

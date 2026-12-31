@@ -7,7 +7,10 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -32,13 +35,46 @@ final class Fast {
     /** The call screen filter has been told this is a shortcut, so ending the call shows nothing. */
     static void delivered() { hidden.countDown(); }
 
+    // Tap Macros' keyboard. While one of its text boxes is open, every number dialled on the watch is text for it.
+    private static final int ASK = 1, DIAL = 2; // as in its KeypadLink
+    private static volatile IBinder keypad;
+    private static final Binder me = new Binder();
+
+    /** True if this dial is a word. Tap Macros answers 1 with a box open, 2 for a minute after it closed. */
+    private static boolean word(Context c, String code) {
+        IBinder to = keypad;
+        if (to == null || code == null || !code.matches("[0-9*#]{1,40}")) return false;
+        Parcel ask = Parcel.obtain(), said = Parcel.obtain();
+        try {
+            if (!to.transact(ASK, ask, said, 0)) return false;
+            int open = said.readInt();
+            if (open == 0) return false;
+            if (c.getSystemService(TelephonyManager.class).isEmergencyNumber(code)) return false;
+            // Closed: only what is no shortcut of any kind and too short for somebody's number.
+            return open == 1 || code.length() < 10 && !code.startsWith("00") && !code.equals("1") && !code.equals("8")
+                    && Redirect.commandFor(Uri.fromParts("tel", code, null), "") == null
+                    && !java.util.Arrays.asList(store(c).getString("all", code).split(",")).contains(code);
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, "keypad: " + e);
+            return false;
+        } finally { ask.recycle(); said.recycle(); }
+    }
+
+    private static void type(String code) {
+        Parcel p = Parcel.obtain();
+        try { p.writeString(code); keypad.transact(DIAL, p, null, IBinder.FLAG_ONEWAY); Log.w(TAG, "a word for the open text box"); }
+        catch (RemoteException | RuntimeException e) { Log.w(TAG, "keypad: " + e); }
+        finally { p.recycle(); }
+    }
+
     /** Reads which codes are plain ones. Runs when the app starts and after each shortcut. */
     static void refresh(Context c) {
         if (c == null) return;
         new Thread(() -> {
             try {
                 String out = AdbShell.run("cd " + DIR + " && grep -H -E '^(number|" + NEEDS_CALL + ")=' *.meta; echo done", 8000);
-                if (out.endsWith("done")) store(c).edit().putString("plain", String.join(",", plain(out))).apply();
+                if (out.endsWith("done")) store(c).edit().putString("plain", String.join(",", plain(out)))
+                        .putString("all", out.replaceAll("(?m)^.*[.]meta:number=([0-9]+)\\s*$", "$1,").replaceAll("(?m)^[^,]*$|\\s", "")).apply();
             } catch (Exception e) { Log.w(TAG, "codes: " + e); }
         }, "codes").start();
     }
@@ -68,7 +104,8 @@ final class Fast {
         Context c = r.getApplicationContext();
         if (uri == null || !"tel".equals(uri.getScheme())) return false;
         String code = uri.getSchemeSpecificPart(), built = Redirect.commandFor(uri, c.getApplicationInfo().sourceDir);
-        if (!quick(c, code)) return false;
+        boolean word = word(c, code);
+        if (!word && !quick(c, code)) return false;
 
         CountDownLatch told = hidden = new CountDownLatch(1);
         ShortcutStatus.accepted(code, began);
@@ -79,7 +116,7 @@ final class Fast {
         });
         new Thread(playing, "music?").start();
         Dark.Session[] dark = {null};
-        Thread screen = new Thread(() -> dark[0] = Dark.begin(c, built == null), "dark?");
+        Thread screen = new Thread(() -> dark[0] = Dark.begin(c, !word && built == null), "dark?");
         screen.start();
         new Thread(() -> {
             // Give the call screen filter a moment to hear about it first; it asks within this time.
@@ -91,7 +128,9 @@ final class Fast {
                 try { if (playing.get() != null) resume(playing.get()); } catch (Exception e) { Log.w(TAG, "music: " + e); }
             }, "music").start();
             try { screen.join(3000); } catch (InterruptedException ignored) {}
-            work(c, code, built, dark[0]);
+            if (!word) { work(c, code, built, dark[0]); return; }
+            type(code);
+            if (dark[0] != null) dark[0].release();
         }, "quick").start();
         return true;
     }
@@ -109,12 +148,22 @@ final class Fast {
     }
 
     /** Asked by the patched Bluetooth app (phone-fixes/dial-gate) before a watch dial becomes a call. */
-    static Bundle gate(Context c, String method, String code) {
+    static Bundle gate(Context c, String method, String code, Bundle more) {
+        if (c != null && "keypad".equals(method) && more != null) {
+            String[] who = c.getPackageManager().getPackagesForUid(Binder.getCallingUid());
+            if (who == null || !java.util.Arrays.asList(who).contains("dev.local.macros")) return null;
+            keypad = more.getBinder("to");
+            Bundle b = new Bundle();
+            b.putBinder("me", me);
+            Log.w(TAG, "keyboard connected");
+            return b;
+        }
         if (Binder.getCallingUid() != android.os.Process.BLUETOOTH_UID || c == null || code == null) return null;
         long id = Binder.clearCallingIdentity();
         try {
             Bundle b = new Bundle();
-            if ("quick".equals(method)) b.putBoolean("quick", quick(c, code));
+            if ("quick".equals(method)) b.putBoolean("quick", word(c, code) || quick(c, code));
+            else if ("run".equals(method) && word(c, code)) type(code);
             else if ("run".equals(method) && quick(c, code)) {
                 String built = Redirect.commandFor(Uri.fromParts("tel", code, null), c.getApplicationInfo().sourceDir);
                 Log.w(TAG, "no-call shortcut");

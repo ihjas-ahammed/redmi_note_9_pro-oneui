@@ -56,7 +56,7 @@ final class MilesMenu {
     private String running, runningName; // the task whose timer runs
     private long since, shownAt;
     private String shown = "";
-    private Speller speller;   // the next step
+    private volatile Speller speller;   // the next step
     private Amount amount;
     private Runnable send;     // when what is typed is ready
 
@@ -73,7 +73,7 @@ final class MilesMenu {
 
     void turn(int steps) {
         turned = true;
-        if (speller != null) { speller.turn(steps); write(false); return; }
+        if (speller != null) { if (speller.turn(steps)) write(false); return; }
         if (amount != null) { amount.turn(steps); write(false); return; }
         Page p = pages.peek();
         if (busy && p != home || p.rows.isEmpty()) return;
@@ -81,11 +81,16 @@ final class MilesMenu {
         show(false);
     }
 
+    /** Words only. An amount such as 100 or 112 is an emergency number, so those stay with the crown. */
+    boolean words() { return speller != null; }
+    void dial(String digits) { if (speller.dial(digits) == Speller.Did.SEND) send.run(); else write(true); }
+
     void click() {
         if (speller != null) {
             switch (speller.click()) {
                 case SEND: send.run(); break;
                 case LEAVE: stopTyping(); break;
+                case NOTHING: break;
                 default: write(true);
             }
             return;
@@ -128,7 +133,7 @@ final class MilesMenu {
     private void stopTyping() { speller = null; amount = null; send = null; show(true); }
 
     private void write(boolean now) {
-        if (speller != null) card(speller.line(), "Next step · click adds · hold saves", now);
+        if (speller != null) card(speller.line(), speller.help("Next step", "hold saves"), now);
         else card(amount.line(), "Amount · click adds · hold: next", now);
     }
 

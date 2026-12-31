@@ -31,7 +31,7 @@ final class ReplyMode implements WatchMode {
     private List<Item> items = new ArrayList<>();
     private int at;
     private Item open;      // the one being answered
-    private Speller speller;
+    private volatile Speller speller;
 
     ReplyMode(Context c, String channel, Runnable end) {
         this.c = c;
@@ -96,15 +96,21 @@ final class ReplyMode implements WatchMode {
         card.show(it.from, place + (it.text.isEmpty() ? "" : " · " + it.text), now);
     }
 
-    private void write(boolean now) { card.show(speller.line(), "To " + open.from + " · click adds · hold sends", now); }
+    private void write(boolean now) { card.show(speller.line(), speller.help("To " + open.from, "hold sends"), now); }
 
     @Override public void turn(int steps) {
         touched();
-        if (speller != null) { speller.turn(steps); write(false); return; }
+        if (speller != null) { if (speller.turn(steps)) write(false); return; }
         String keep = items.isEmpty() ? null : items.get(at).key;
         load(keep);
         if (!items.isEmpty()) at = Math.floorMod(at + steps, items.size());
         list(false);
+    }
+
+    @Override public boolean typing() { return speller != null; }
+    @Override public void dial(String digits) {
+        touched();
+        if (speller.dial(digits) == Speller.Did.SEND && !speller.text().trim().isEmpty()) send(); else write(true);
     }
 
     @Override public void click(int count) {
@@ -125,6 +131,7 @@ final class ReplyMode implements WatchMode {
         switch (speller.click()) {
             case SEND: if (speller.text().trim().isEmpty()) write(true); else send(); break;
             case LEAVE: back(); list(true); break;
+            case NOTHING: break;
             default: write(true);
         }
     }

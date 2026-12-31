@@ -196,6 +196,9 @@ is on, touch and auto-rotate are off and a screen that was off stays black. **Th
 * `661` lists the Spotify playlists you opened last. Click plays one, then turning is the volume and a click pauses.
 * Sound and microphone in `66` and `661` go to your earbuds. Without them the watch is speaker and microphone: when something
   wants to play or record, it waits until you press Assistant on the watch. In a voice message, click mutes and hold sends.
+* **Dial keyboard** (7.7, experimental, on): with a text box open, dial the word on the watch and press call. `4663` is "good", `0` a space,
+  `1` a full stop, `*` deletes, `#` sends. Turn the crown right after a word for another one on the same keys. Nothing is called, except
+  emergency numbers: put `0` before a number (`0100` types 100). **Keys → Type by dialling** switches it off, which brings the crown's letters back.
 * Letters come likeliest first, from a [word list](tap-macros/README.words.md), the words Gboard has learned and the
   replies you send. These stay in the app's private storage.
 

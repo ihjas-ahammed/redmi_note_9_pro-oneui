@@ -99,6 +99,12 @@ final class KeyPanel {
             if (MilesApi.isAvailable(a)) MilesApi.connect(a, 11, MilesApi.READ, MilesApi.WRITE);
             else Toast.makeText(a, "Install the newest Miles first", Toast.LENGTH_SHORT).show();
         });
+        TextView typing = a.button("", SURFACE, TEXT);
+        Runnable show = () -> typing.setText(KeypadLink.on(a) ? "Type by dialling: ON" : "Type by dialling: OFF");
+        show.run();
+        typing.setOnClickListener(v -> { KeypadLink.on(a, !KeypadLink.on(a)); show.run(); });
+        a.keys.addView(typing, a.below(16));
+        a.keys.addView(a.caption("Experimental. When a text box is open, dial the word on the watch. OFF brings the crown's letters back. Counts from the next time you start a mode."), a.below(5));
         a.keys.addView(a.label("Mappings", 18, TEXT, true), a.below(22));
         a.keys.addView(a.caption("Tap a row to assign an action. New button codes appear during testing. Avoid sensitive actions."), a.below(5));
         a.keys.addView(rows = a.column(), a.below(4));

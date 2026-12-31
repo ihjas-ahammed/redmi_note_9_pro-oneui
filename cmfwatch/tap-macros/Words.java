@@ -17,6 +17,8 @@ final class Words {
             + "wait:12 what:15 where:8 when:8 why:7 who:4 how:8 good:12 great:6 nice:8 bro:10 da:5 lol:6 haha:8 not:8 now:5 just:6 im:12 its:7 "
             + "on:6 at:4 in:5 u:4 you:8 we:6 let:5 can:6 will:6 did:4 do:5 done:7 coming:8 call:5 later:5 maybe:5 but:4 and:3 so:4 see:4 tell:4 the:5 this:4 that:5 there:3 my:3 go:3 got:4 then:4 all:3 enough:1 right:4 ready:4 same:3 perfect:2 please:4 of:2 oh:6 xd:1 never:2 fine:4";
     private final TreeMap<String, Integer> openers = new TreeMap<>(); // how your own sent texts began
+    // In chat these win over the word on the same keys that is commoner in books: no before on, me before of.
+    private static final String[] TALK = "no me am da night".split(" ");
     private static final long CHAT_WEIGHT = 200000;
     private static final long GBOARD_WEIGHT = 8000;
     private final TreeMap<String, Long> chat = new TreeMap<>(); // chat words and Gboard's
@@ -71,6 +73,50 @@ final class Words {
             for (Map.Entry<String, Integer> e : mine.entrySet()) if (least == null || e.getValue() < mine.get(least)) least = e.getKey();
             mine.remove(least);
         }
+    }
+
+    /** Words for a row of keys 2-9, one press per letter, likeliest first. Then spellings, for a word nobody has listed. */
+    List<String> keypad(String digits) {
+        Map<String, Long> fit = new HashMap<>();
+        for (int i = 0; i < word.length; i++) if (fits(word[i], digits)) fit.put(word[i], weight[i]);
+        chat.forEach((w, n) -> { if (fits(w, digits)) fit.merge(w, n, Long::sum); });
+        mine.forEach((w, n) -> { if (fits(w, digits)) fit.merge(w, LEARNED * n, Long::sum); });
+        for (String w : TALK) fit.computeIfPresent(w, (k, n) -> n * 6);
+        List<String> out = new ArrayList<>(fit.keySet());
+        out.sort((x, y) -> fit.get(x).equals(fit.get(y)) ? x.compareTo(y) : Long.compare(fit.get(y), fit.get(x)));
+        while (out.size() > 8) out.remove(out.size() - 1);
+        String old = Keypad.presses(digits), guess = guess(digits);
+        boolean pressed = old.length() * 3 <= digits.length() * 2; // many repeats: typed the old way, 44 33 555 555 666
+        for (String s : pressed ? new String[]{old, guess} : new String[]{guess, old}) if (!out.contains(s)) out.add(s);
+        return out;
+    }
+
+    private static boolean fits(String w, String digits) {
+        if (w.length() != digits.length()) return false;
+        for (int i = 0; i < w.length(); i++) if (Keypad.key(w.charAt(i)) != digits.charAt(i)) return false;
+        return true;
+    }
+
+    /** The spelling whose letters most often follow each other. */
+    private String guess(String digits) {
+        Map<Character, String> best = new HashMap<>();
+        Map<Character, Double> cost = new HashMap<>();
+        best.put('{', "");
+        cost.put('{', 0.0); // '{' follows z: the word's edge, 26
+        for (int i = 0; i <= digits.length(); i++) {
+            Map<Character, String> b = new HashMap<>();
+            Map<Character, Double> k = new HashMap<>();
+            for (char to : (i < digits.length() ? Keypad.letters(digits.charAt(i)) : "{").toCharArray())
+                for (char from : best.keySet()) {
+                    long all = 27;
+                    for (long n : after[from - 'a']) all += n;
+                    double c = cost.get(from) - Math.log((after[from - 'a'][to - 'a'] + 1.0) / all);
+                    if (!k.containsKey(to) || c < k.get(to)) { k.put(to, c); b.put(to, best.get(from) + (to == '{' ? "" : to)); }
+                }
+            best = b;
+            cost = k;
+        }
+        return best.get('{');
     }
 
     String saved() {
