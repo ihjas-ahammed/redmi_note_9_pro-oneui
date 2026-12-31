@@ -13,11 +13,12 @@ with zipfile.ZipFile(w + '/g.apk', 'w') as o:
     o.writestr('AndroidManifest.xml', s.read('AndroidManifest.xml')); o.write(w + '/d/classes.dex', 'classes.dex')
 PY
 apktool d -r -f -o "$w/g" "$w/g.apk" >/dev/null; apktool d -r -f -o "$w/s" "$src" >/dev/null
+rm -f "$w"/s/smali/com/android/bluetooth/hfp/DialGate*.smali
 cp "$w"/g/smali/com/android/bluetooth/hfp/DialGate*.smali "$w/s/smali/com/android/bluetooth/hfp/"
 python3 -I - "$w/s/smali/com/android/bluetooth/hfp/HeadsetService.smali" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-assert 'DialGate' not in s
+if 'hfp/DialGate;->take' in s: sys.exit()  # SOURCE has the hook already: only DialGate itself is replaced
 i = s.index('.method public dialOutgoingCallWithRedialCalltype(Landroid/bluetooth/BluetoothDevice;Ljava/lang/String;Ljava/lang/String;Z)Z')
 j = s.index('.locals', i); k = s.index('\n', j); assert int(s[j+7:k]) >= 1
 s = s[:k] + '''

@@ -8,7 +8,7 @@ dir=/data/adb/cmf-presenter
 copy=$dir/presenter.apk
 target=/apex/com.android.bt/app/Bluetooth@CP2A.260605.016/Bluetooth.apk
 stock=a1afc3f90a77739563e6326715a3d3f719bd0812b7d8346af64ee54b2c60c5f5
-tested=54441c8b77f35b4e422c1be0abf53063481b02b09e417132b213174352899b5c
+tested=7c44f6b51d9c80fbcc01d9331afcd61eab245c5ea2523deb397b2298bdcfdbe1
 note() { log -t CMFPresenterBoot -p w "$*"; }
 skip() { note "Skipped: $*"; exit 0; }
 matches() {

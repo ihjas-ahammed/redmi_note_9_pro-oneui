@@ -241,6 +241,7 @@ final class ScrollMode implements WatchMode {
     }
 
     @Override public boolean typing() { return speller != null; }
+    @Override public boolean writing() { Speller s = speller; return s != null && !s.sent; }
     @Override public void dial(String digits) {
         boolean send = speller.dial(digits) == Speller.Did.SEND;
         put();
@@ -302,7 +303,7 @@ final class ScrollMode implements WatchMode {
         return false;
     }
 
-    private void write(boolean now) { card.show(speller.line(), speller.help(field, "hold sends"), now); }
+    private void write(boolean now) { card.show(speller.title(field), speller.help(field, "hold sends"), now); }
 
     private final Runnable put = () -> { if (!closed && speller != null) put(); }; // after a turn that picked another word
     private void put() {

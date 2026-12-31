@@ -95,7 +95,7 @@ final class BooksMode implements WatchMode {
         show(now);
     }
 
-    private void write(boolean now) { card.show(speller.line(), speller.help("Search books", "hold searches"), now); }
+    private void write(boolean now) { card.show(speller.title("Search books"), speller.help("Search books", "hold searches"), now); }
 
     /** Letters that lead to a title you own come first. */
     private Speller.Guess titles() {

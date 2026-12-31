@@ -13,6 +13,7 @@ final class Speller {
 
     /** Words for a row of keys. Set while text is dialled on the watch; the crown then only picks between words. */
     static volatile java.util.function.Function<String, List<String>> keypad;
+    private static final int END = 50; // letters: about what the watch's card holds
     private static final long PICK = 12000; // after that a turn is you finding the dial pad, not picking a word
     private static long now() { return System.nanoTime() / 1000000; }
 
@@ -32,6 +33,7 @@ final class Speller {
     private int at;
     private String undo; // the text before a double click
     private String before, picked; // the text before the latest click, and what that click chose
+    volatile boolean sent; // and nothing new was typed since
     boolean typed; // something was added or removed here, so the text is ours to send
 
     Speller(Guess words, String start, String leave) {
@@ -50,6 +52,7 @@ final class Speller {
         undo = before = null;
         set(reads.get(0));
         typed = true;
+        if (text.length() > 0) sent = false;
         return digits.endsWith("#") ? Did.SEND : Did.TYPED;
     }
     private void set(String s) { text.setLength(0); text.append(s); offer(); }
@@ -65,7 +68,7 @@ final class Speller {
         offer();
     }
 
-    void clear() { reads = List.of(); glue = false; text.setLength(0); typed = false; before = null; offer(); }
+    void clear() { reads = List.of(); glue = false; text.setLength(0); typed = false; sent = true; before = null; offer(); }
 
     /** A quick double click: takes back what its first click added, then the letter before it. False if there was none. */
     boolean back() {
@@ -156,21 +159,18 @@ final class Speller {
     /** What the watch shows: the end of the text with the offered character in brackets, such as "Hel[L]". */
     String line() {
         String c = ring.get(at), t = text.toString();
-        if (dialled) return t.isEmpty() ? "Dial to type" : (t.length() > 18 ? "…" + t.substring(t.length() - 17) : t) + "_";
         if (t.length() > 16) t = "…" + t.substring(t.length() - 15);
         return t + "[" + (c.length() == 1 ? c.toUpperCase(java.util.Locale.ROOT) : c) + "]";
     }
 
-    /** The words under it. what: where this goes; hold: what holding the crown does. */
+    /** The card while typing. The dial pad needs only the text, under what: where it goes. */
+    String title(String what) { return !dialled ? line() : what.trim().isEmpty() ? "Text" : what; }
+
+    /** The words under the title. hold: what holding the crown does. */
     String help(String what, String hold) {
         if (!dialled) return what + " · click adds · " + hold;
-        if (!picking()) return text.length() == 0 ? "4663 = good · 0 space · * deletes · # sends · " + what : "Dial the next word · # or " + hold;
-        StringBuilder b = new StringBuilder("Turn: ");
-        for (int i = 1; i < reads.size() && i < 5; i++) {
-            String t = reads.get((read + i) % reads.size()).trim();
-            b.append(i > 1 ? ", " : "").append(t.substring(t.lastIndexOf(' ') + 1));
-        }
-        return b.toString();
+        String t = text.toString();
+        return (t.length() > END ? "…" + t.substring(t.length() - END) : t) + "_";
     }
 
     List<String> ring() { return ring; }

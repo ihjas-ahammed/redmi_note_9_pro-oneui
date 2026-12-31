@@ -54,6 +54,7 @@ final class KeypadLink {
         if (open) write("1 " + android.os.Process.myPid() + " 0");
         else if (wasOpen) write("2 " + android.os.Process.myPid() + " " + SystemClock.elapsedRealtime());
         wasOpen = open;
+        KeypadFace.want(c, open && m.writing());
         main.postDelayed(look, 250);
     }
 

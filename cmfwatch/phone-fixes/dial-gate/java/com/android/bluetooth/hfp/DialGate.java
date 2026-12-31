@@ -10,8 +10,8 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Runs inside the Bluetooth app. A watch dial that is a plain Call Toggles shortcut runs without becoming a call,
- * so nothing pauses music or shows a call screen. Anything else, any doubt and any error: dial as usual.
+ * Runs inside the Bluetooth app. A watch dial that is a plain Call Toggles shortcut, or a word typed into an open text
+ * box (any length, with * and #), is handled without becoming a call, so nothing pauses music or shows a call screen. Anything else, any doubt and any error: dial as usual.
  */
 public final class DialGate {
     private static final Uri SHORTCUTS = Uri.parse("content://dev.local.hotspot.shortcuts");
@@ -21,7 +21,7 @@ public final class DialGate {
     /** Called before Bluetooth starts a call. True: handled, do not call. */
     public static boolean take(Context c, String number) {
         try {
-            if (number == null || !number.matches("[0-9]{1,8}")) return false;
+            if (number == null || !number.matches("[0-9*#]{1,40}")) return false;
             if (c.getSystemService(TelephonyManager.class).isEmergencyNumber(number)) return false;
             FutureTask<Boolean> ask = new FutureTask<>(() -> {
                 Bundle b = call(c, "quick", number);

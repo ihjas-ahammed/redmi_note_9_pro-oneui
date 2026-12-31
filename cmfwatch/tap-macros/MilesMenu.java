@@ -133,7 +133,7 @@ final class MilesMenu {
     private void stopTyping() { speller = null; amount = null; send = null; show(true); }
 
     private void write(boolean now) {
-        if (speller != null) card(speller.line(), speller.help("Next step", "hold saves"), now);
+        if (speller != null) card(speller.title("Next step"), speller.help("Next step", "hold saves"), now);
         else card(amount.line(), "Amount · click adds · hold: next", now);
     }
 

@@ -12,6 +12,8 @@ interface WatchMode {
     default void notDouble() {}
     /** A text box is open, so a number dialled on the watch is text for it. May be asked from any thread. */
     default boolean typing() { return false; }
+    /** Text is being typed: not in a box left open after sending. */
+    default boolean writing() { return typing(); }
     default void dial(String digits) {}
     /** Crown held. True when that should end the mode. */
     boolean hold();

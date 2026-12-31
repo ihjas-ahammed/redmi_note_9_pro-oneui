@@ -38,6 +38,7 @@ final class Fast {
     /** True if this dial is a word. The box is open, or closed less than a minute ago: then it is dropped, never called. */
     private static boolean word(Context c, String code) {
         if (code == null || !code.matches("[0-9*#]{1,40}")) return false;
+        if (code.matches("[*#]+")) return true; // delete or send, never somebody's number: with no box open it only shows a card
         java.util.concurrent.FutureTask<Boolean> ask = new java.util.concurrent.FutureTask<>(() -> {
             // The file counts only while the process that wrote it runs.
             String[] s = AdbShell.run("read s p t < " + BOX + " && grep -q '^dev.local.macros' /proc/$p/cmdline && echo \"box $s $t\"", 2000).trim().split(" ");
@@ -45,7 +46,7 @@ final class Fast {
             if (c.getSystemService(TelephonyManager.class).isEmergencyNumber(code)) return false;
             if (s[1].equals("1")) return true;
             // Closed: only what is no shortcut of any kind and too short for somebody's number.
-            return SystemClock.elapsedRealtime() - Long.parseLong(s[2]) < 60000 && code.length() < 10
+            return SystemClock.elapsedRealtime() - Long.parseLong(s[2]) < 60000 && (code.length() < 10 || pressed(code))
                     && !code.startsWith("00") && !code.equals("1") && !code.equals("8")
                     && Redirect.commandFor(Uri.fromParts("tel", code, null), "") == null
                     && !java.util.Arrays.asList(store(c).getString("all", code).split(",")).contains(code);
@@ -53,6 +54,14 @@ final class Fast {
         new Thread(ask, "word?").start();
         try { return ask.get(2500, TimeUnit.MILLISECONDS); }
         catch (Exception e) { Log.w(TAG, "word: " + e); return false; }
+    }
+
+    /** Keys pressed several times each, as in 4433555555666 (hello): a word and hardly a phone number. */
+    static boolean pressed(String code) {
+        if (!code.matches("[2-9*#]+")) return false;
+        int runs = 1;
+        for (int i = 1; i < code.length(); i++) if (code.charAt(i) != code.charAt(i - 1)) runs++;
+        return runs * 3 <= code.length() * 2;
     }
 
     /** Not on the main thread. */

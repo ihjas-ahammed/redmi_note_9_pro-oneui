@@ -15,9 +15,9 @@ import java.util.concurrent.*;
  * reCMF restarts, and simply stops being asked.
  */
 public final class WatchLink {
-    static final int VERSION = 12;
+    static final int VERSION = 13;
     static final String ACTION = "dev.local.macros.WATCH_LINK." + VERSION, OWNER = "dev.local.macros";
-    static final int HELLO = 1, SET = 2, STOP = 3, FACES = 4, ADD = 5, PUT = 6, REMOVE = 7, READY = 11, TEXT = 13;
+    static final int HELLO = 1, SET = 2, STOP = 3, FACES = 4, ADD = 5, PUT = 6, REMOVE = 7, SHOW = 8, READY = 11, TEXT = 13;
     static final int LETTERS = 26, STEPS = 3, WORD = 6; // as in faces/dial/make_assets.py
     private static final long FRAME = 60; // ms. The watch froze on 28 with a heavier face
     private static final double PULL = 15; // how firmly the dial follows the crown, per second
@@ -70,15 +70,15 @@ public final class WatchLink {
             if (!on) { on = true; io.execute(this::run); }
         } else if (m.what == SET) synchronized (lock) { want = m.arg1; word = m.arg2; lock.notifyAll(); }
         else if (m.what == STOP) stop();
-        else if (m.what == FACES || m.what == ADD || m.what == PUT || m.what == REMOVE) {
+        else if (m.what == FACES || m.what == ADD || m.what == PUT || m.what == REMOVE || m.what == SHOW) {
             Messenger to = m.replyTo;
             String file = m.getData().getString("text", "");
-            int what = m.what, id = m.arg1;
+            int what = m.what, id = m.arg1, second = m.arg2;
             boolean there = m.arg2 == 1;
             files.execute(() -> {
                 Message a = Message.obtain(null, TEXT);
                 try {
-                    a.getData().putString("text", what == ADD ? put(file, 0, false) : what == PUT ? quickly(file, id, there) : what == REMOVE ? remove(id) : faces());
+                    a.getData().putString("text", what == SHOW ? show(id, second) : what == ADD ? put(file, 0, false, second == 1 ? 6 : 5) : what == PUT ? quickly(file, id, there) : what == REMOVE ? remove(id) : faces());
                 } catch (Exception e) {
                     Log.w("WatchLink", e);
                     a.getData().putString("text", "failed: " + e.getMessage());
@@ -116,7 +116,7 @@ public final class WatchLink {
         Object connection = connection();
         BluetoothGatt gatt = (BluetoothGatt) field(connection.getClass(), "gatt").get(connection);
         if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
-        try { return put(file, id, unchanged); }
+        try { return put(file, id, unchanged, 5); }
         finally { if (gatt != null) gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); }
     }
 
@@ -124,9 +124,9 @@ public final class WatchLink {
      * Uploads a face over the one with this id, in the same place, or adds it when that is not on the watch. Never touches
      * another face. unchanged: this id already is that picture, so only switch to it. Answers "ok NEWID".
      * reCMF can only replace, but the watch adds a face when the id to replace is 0, and refuses above 6. reCMF sends that id
-     * only after the watch's first answer, so it can still be set here.
+     * only after the watch's first answer, so it can still be set here. most: how many faces there may be before adding.
      */
-    private static String put(String file, int id, boolean unchanged) throws Exception {
+    private static String put(String file, int id, boolean unchanged, int most) throws Exception {
         Object connection = connection(), service = service(connection);
         Class<?> k = service.getClass(), cont = type("kotlin.coroutines.Continuation");
         List<?> ids = freshIds(connection);
@@ -135,7 +135,7 @@ public final class WatchLink {
             await(done -> k.getMethod("access$selectWatchface", k, int.class, cont).invoke(null, service, place, done));
             return "ok " + id;
         }
-        if (place < 0 && ids.size() > 5) return "failed: No free place on the watch";
+        if (place < 0 && ids.size() > most) return "failed: No free place on the watch";
         Field old = field(k, "watchfaceReplaces"), fresh = field(k, "watchfaceNewId");
         Method install = k.getMethod("access$installWatchface", k, android.net.Uri.class, int.class, cont);
         long began = SystemClock.elapsedRealtime();
@@ -158,6 +158,29 @@ public final class WatchLink {
             if (!name.isEmpty() && !name.equals("Sending")) return "failed: " + state;
         }
         return "failed: The upload did not finish";
+    }
+
+    private static Integer active() throws Exception {
+        Object list = value(status("getWatchfaces"));
+        return (Integer) list.getClass().getMethod("getActive").invoke(list);
+    }
+
+    /**
+     * Only switches to a face that is there, found by its id in a fresh list. from: do it only while that face is shown, or 0.
+     * Answers "ok ID BEFORE", with the face now shown and the one shown before it, or "gone BEFORE".
+     */
+    private static String show(int id, int from) throws Exception {
+        Object connection = connection(), service = service(connection);
+        List<?> ids = freshIds(connection);
+        Integer at = active();
+        int before = at == null || at < 0 || at >= ids.size() ? 0 : (Integer) ids.get(at), place = id == 0 ? -1 : ids.indexOf(id);
+        if (from != 0 && before != from) return "ok " + before + " " + before; // you chose another face meanwhile
+        if (place < 0) return "gone " + before;
+        if (before != id) {
+            Class<?> k = service.getClass();
+            await(done -> k.getMethod("access$selectWatchface", k, int.class, type("kotlin.coroutines.Continuation")).invoke(null, service, place, done));
+        }
+        return "ok " + id + " " + before;
     }
 
     /**

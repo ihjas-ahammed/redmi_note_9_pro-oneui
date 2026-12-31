@@ -4,8 +4,9 @@ import java.util.*;
 import java.util.function.Function;
 
 /**
- * Reads a number dialled on the watch as text, like an old phone's keypad: 2-9 are letters, one press each, and the
- * word is guessed. 1 is a symbol (press again for the next), 0 a space, * deletes, # sends.
+ * Reads a number dialled on the watch as text, as an old phone's keypad types: 2 is a, 22 is b, 222 is c. A dialled number
+ * has no pauses, so 66666 can be no or on, and the word list decides. 1 is a symbol (press again for the next), 0 a space,
+ * * deletes, # sends.
  */
 final class Keypad {
     static final String SYMBOLS = ".,?!'-:/@";
@@ -18,7 +19,23 @@ final class Keypad {
     }
     static String letters(char key) { return KEYS[key - '2']; }
 
-    /** The old way, for a word no list has: 44 33 555 555 666 is hello. */
+    /** The keys to press for a word: hello is 4433555555666. */
+    static String press(String word) {
+        StringBuilder b = new StringBuilder();
+        for (char l : word.toCharArray()) { char k = key(l); if (k != 0) b.append(String.valueOf(k).repeat(letters(k).indexOf(l) + 1)); }
+        return b.toString();
+    }
+    static boolean presses(String word, String digits) {
+        int at = 0;
+        for (int i = 0; i < word.length(); i++) {
+            char k = key(word.charAt(i));
+            if (k == 0) return false;
+            for (int n = letters(k).indexOf(word.charAt(i)); n >= 0; n--) if (at == digits.length() || digits.charAt(at++) != k) return false;
+        }
+        return at == digits.length();
+    }
+
+    /** As the phone itself reads it without pauses: every letter takes as many presses as it can. */
     static String presses(String digits) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < digits.length(); ) {

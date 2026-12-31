@@ -96,7 +96,7 @@ final class ReplyMode implements WatchMode {
         card.show(it.from, place + (it.text.isEmpty() ? "" : " · " + it.text), now);
     }
 
-    private void write(boolean now) { card.show(speller.line(), speller.help("To " + open.from, "hold sends"), now); }
+    private void write(boolean now) { card.show(speller.title("To " + open.from), speller.help("To " + open.from, "hold sends"), now); }
 
     @Override public void turn(int steps) {
         touched();
