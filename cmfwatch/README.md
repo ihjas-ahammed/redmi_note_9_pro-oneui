@@ -201,7 +201,7 @@ is on, touch and auto-rotate are off and a screen that was off stays black. **Th
 * **Dial keyboard** (7.9, experimental, on): with a text box open, dial the word on the watch as on an old phone (`2` a, `22` b, `222` c) and press call. A keypad
   watchface shows the letters until the text is sent. `4433555555666` is "hello", `0` a space (nothing else adds one),
   `1` a full stop, `*` deletes, `#` sends. Turn the crown right after a word for another one with the same presses. Nothing is called, except
-  emergency numbers: put `0` before a number (`0100` types 100). **Keys → Type by dialling** switches it off, which brings the crown's letters back.
+  emergency numbers: put `##` before a number (`##100` types 100, `##100#` also sends it). Boxes for numbers only, and amounts in `11`, take digits as they are: `250`, `12#50` for 12.50. **Keys → Type by dialling** switches it off, which brings the crown's letters back.
 * Letters come likeliest first, from a [word list](tap-macros/README.words.md), the words Gboard has learned and the
   replies you send. These stay in the app's private storage.
 

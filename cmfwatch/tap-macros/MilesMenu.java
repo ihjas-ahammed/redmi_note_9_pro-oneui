@@ -74,16 +74,23 @@ final class MilesMenu {
     void turn(int steps) {
         turned = true;
         if (speller != null) { if (speller.turn(steps)) write(false); return; }
-        if (amount != null) { amount.turn(steps); write(false); return; }
+        if (amount != null) { if (!amount.dialled) { amount.turn(steps); write(false); } return; }
         Page p = pages.peek();
         if (busy && p != home || p.rows.isEmpty()) return;
         p.at = Math.floorMod(p.at + steps, p.rows.size());
         show(false);
     }
 
-    /** Words only. An amount such as 100 or 112 is an emergency number, so those stay with the crown. */
-    boolean words() { return speller != null; }
-    void dial(String digits) { if (speller.dial(digits) == Speller.Did.SEND) send.run(); else write(true); }
+    void dial(String digits) {
+        if (amount != null) {
+            if (!amount.dial(digits)) card("Amount " + amount.text(), digits + " not added: 7 digits and 2 decimals at most", true);
+            else if (Keypad.sends(digits)) send.run();
+            else write(true);
+            return;
+        }
+        if (speller == null) return;
+        if (speller.dial(digits) == Speller.Did.SEND) send.run(); else write(true);
+    }
 
     void click() {
         if (speller != null) {
@@ -95,7 +102,7 @@ final class MilesMenu {
             }
             return;
         }
-        if (amount != null) { if (amount.click()) send.run(); else write(true); return; }
+        if (amount != null) { if (amount.dialled) return; if (amount.click()) send.run(); else write(true); return; }
         Page p = pages.peek();
         if (saving || busy && p != home) return;
         if (p.rows.isEmpty()) p.load.run(); // it could not be loaded
@@ -134,6 +141,7 @@ final class MilesMenu {
 
     private void write(boolean now) {
         if (speller != null) card(speller.title("Next step"), speller.help("Next step", "hold saves"), now);
+        else if (amount.dialled) card("Amount", amount.text().isEmpty() ? Keypad.CARE : amount.line(), now);
         else card(amount.line(), "Amount · click adds · hold: next", now);
     }
 

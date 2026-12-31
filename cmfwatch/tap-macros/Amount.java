@@ -3,12 +3,13 @@ package dev.local.macros;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Money typed with the crown: turning changes the digit in [ ], a click adds it. One turn back from the first is next, then delete. */
+/** Money, dialled on the watch or typed with the crown: turning changes the digit in [ ], a click adds it. One turn back from the first is next, then delete. */
 final class Amount {
     private static final String NEXT = "next", DELETE = "delete";
     private final List<String> ring = new ArrayList<>();
     private String text = "", before, undo; // before: ahead of the latest click; undo: ahead of a double click
     private int at;
+    final boolean dialled = Speller.keypad != null; // then you press the crown only to get to the dial pad
 
     Amount() { offer(); }
 
@@ -26,6 +27,16 @@ final class Amount {
         ring.add(DELETE);
         ring.add(NEXT);
         if (full) at = ring.size() - 1;
+    }
+
+    /** False when it would be too long: then nothing changes. */
+    boolean dial(String digits) {
+        String t = Keypad.number(text, digits).replaceFirst("^0+(?=[0-9])", "");
+        if (!t.matches("[0-9]{0,7}([.][0-9]{0,2})?")) return false;
+        before = undo = null;
+        text = t;
+        offer();
+        return true;
     }
 
     void turn(int steps) { before = undo = null; at = Math.floorMod(at + steps, ring.size()); }
@@ -55,5 +66,5 @@ final class Amount {
     /** The double click was the start of a hold. */
     void restore() { if (undo != null) { text = undo; undo = null; offer(); } }
 
-    String line() { return text + "[" + ring.get(at) + "]"; }
+    String line() { return dialled ? text + "_" : text + "[" + ring.get(at) + "]"; }
 }

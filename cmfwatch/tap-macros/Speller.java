@@ -17,7 +17,7 @@ final class Speller {
     private static final long PICK = 12000; // after that a turn is you finding the dial pad, not picking a word
     private static long now() { return System.nanoTime() / 1000000; }
 
-    final boolean dialled = keypad != null;
+    final boolean dialled = keypad != null, numbers; // numbers: the box takes nothing else
     private List<String> reads = List.of(); // what the latest dial can mean, as whole texts
     private int read;
     long until; // turning picks another word until then
@@ -35,23 +35,25 @@ final class Speller {
     volatile boolean sent; // and nothing new was typed since
     boolean typed; // something was added or removed here, so the text is ours to send
 
-    Speller(Guess words, String start, String leave) {
+    Speller(Guess words, String start, String leave) { this(words, start, leave, false); }
+    Speller(Guess words, String start, String leave, boolean numbers) {
+        this.numbers = numbers;
         this.words = words;
         this.leave = leave;
         text.append(start);
         offer();
     }
 
-    /** A number dialled on the watch. SEND when it ends in #. */
+    /** A number dialled on the watch. SEND when it ends in a single #. */
     Did dial(String digits) {
-        reads = Keypad.read(text.toString(), digits, keypad == null ? d -> List.of(Keypad.presses(d)) : keypad);
+        reads = numbers ? List.of(Keypad.number(text.toString(), digits)) : Keypad.read(text.toString(), digits, keypad == null ? d -> List.of(Keypad.presses(d)) : keypad);
         read = 0;
         until = now() + PICK;
         undo = before = null;
         set(reads.get(0));
         typed = true;
         if (text.length() > 0) sent = false;
-        return digits.endsWith("#") ? Did.SEND : Did.TYPED;
+        return Keypad.sends(digits) ? Did.SEND : Did.TYPED;
     }
     private void set(String s) { text.setLength(0); text.append(s); offer(); }
     private boolean picking() { return reads.size() > 1 && now() < until; }
@@ -87,7 +89,7 @@ final class Speller {
         while (from > 0 && Character.isLetter(t.charAt(from - 1))) from--;
         String order = words.order(t.substring(from), t.substring(0, from).trim().isEmpty());
         if (from == t.length() && !t.isEmpty() && !t.endsWith(" ")) order = " " + order; // after a symbol or a number
-        fill(order);
+        fill(numbers ? "" : order);
     }
 
     private void fill(String letters) {
@@ -103,7 +105,7 @@ final class Speller {
 
     /** Gboard's live suggestions for this text. Their next letter moves to the front, unless you already turned. */
     boolean hint(String forText, String[] suggestions) {
-        if (dialled || at != 0 || !forText.equals(text.toString()) || text.length() == 0) return false;
+        if (dialled || numbers || at != 0 || !forText.equals(text.toString()) || text.length() == 0) return false;
         String t = text.toString().toLowerCase(java.util.Locale.ROOT), start = t.substring(t.lastIndexOf(' ') + 1);
         for (String s : suggestions) {
             String w = s.toLowerCase(java.util.Locale.ROOT);
@@ -167,6 +169,7 @@ final class Speller {
     String help(String what, String hold) {
         if (!dialled) return what + " · click adds · " + hold;
         String t = text.toString();
+        if (numbers && t.isEmpty()) return Keypad.CARE;
         return (t.length() > END ? "…" + t.substring(t.length() - END) : t) + "_";
     }
 

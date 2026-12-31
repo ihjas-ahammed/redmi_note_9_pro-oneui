@@ -23,7 +23,7 @@ import java.util.Set;
  * selection through it and clicks it. The list is read in the background when the screen changes, so a turn
  * of the crown only moves an index. Serves Tap Macros alone over a local socket and exits with it.
  * Requests: "move N", "click", "quit". Reply: position TAB count TAB kind TAB label (position 0 = message).
- * With a text box and its keyboard open the reply is "T" TAB name TAB text in base64, and these work:
+ * With a text box and its keyboard open the reply is "T" TAB name TAB text in base64 (and TAB "numbers" if it takes only those), and these work:
  * "set TEXT" (base64), "send", "hide" and "check", answered with "K" while the box is still there.
  * "pause", "resume" and "end" press those buttons of whatever is recording, "rec" answers "R", 1 while the app in
  * front records, and "note" sends a finished voice clip to a WhatsApp chat.
@@ -108,6 +108,13 @@ public final class ScreenCursor {
         try {
             if (args.length == 2 && args[0].equals("asktest")) c.askTest(args[1]);
             else if (args.length == 2 && args[0].equals("onetest")) c.oneTest(args[1]);
+            else if (args.length == 2 && args[0].equals("boxtest")) { // does the open page's box with this name take only numbers?
+                c.refresh();
+                for (Item it : new ArrayList<>(c.items)) if (it.kind.equals("Text box")) {
+                    System.out.println("box: " + it.label);
+                    if (it.label.startsWith(args[1])) { String[] p = c.press(it, "").split("\t", -1); System.out.println(p[0] + " | " + p[1] + " | numbers: " + (p.length > 3)); break; }
+                }
+            }
             else if (args.length == 2 && args[0].equals("claudetest")) c.claudeTest(args[1]);
             else if (args.length > 0 && args[0].equals("tree")) {
                 c.settle(300, 3000);
@@ -913,7 +920,19 @@ public final class ScreenCursor {
         if (Claude.is(app)) hint = "To Claude";
         if (hint.length() > 40) hint = hint.substring(0, 40);
         return "T\t" + (hint.isEmpty() ? "Text box" : hint) + "\t"
-                + Base64.getEncoder().encodeToString((text == null ? "" : text.toString()).getBytes("UTF-8"));
+                + Base64.getEncoder().encodeToString((text == null ? "" : text.toString()).getBytes("UTF-8"))
+                + (numbers(box) ? "\tnumbers" : "");
+    }
+
+    /** A box for numbers or a phone number. Some apps tell only the keyboard, not the screen reader. */
+    private static boolean numbers(AccessibilityNodeInfo box) {
+        int type = box.getInputType();
+        if (type == 0) try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("inputType=0x([0-9a-f]+)").matcher(Root.sh("dumpsys input_method | grep -m1 inputType="));
+            if (m.find()) type = (int) Long.parseLong(m.group(1), 16);
+        } catch (Exception e) { return false; }
+        type &= android.text.InputType.TYPE_MASK_CLASS;
+        return type == android.text.InputType.TYPE_CLASS_NUMBER || type == android.text.InputType.TYPE_CLASS_PHONE;
     }
 
     private String put(String text) {

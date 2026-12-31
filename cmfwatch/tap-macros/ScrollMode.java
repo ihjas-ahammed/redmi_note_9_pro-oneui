@@ -396,13 +396,13 @@ final class ScrollMode implements WatchMode {
             field = part[1];
             original = new String(Base64.getDecoder().decode(part[2]), StandardCharsets.UTF_8);
             Words words = Typing.words(c);
-            speller = new Speller(field.toLowerCase(java.util.Locale.ROOT).contains("search") ? words::order : words.reply(""), original, "close keyboard");
+            speller = new Speller(field.toLowerCase(java.util.Locale.ROOT).contains("search") ? words::order : words.reply(""), original, "close keyboard", part.length > 3 && part[3].equals("numbers"));
             checked = SystemClock.elapsedRealtime();
             write(true);
             return;
         }
         if (part[0].equals("E")) { // a search was entered: show what it found
-            if (speller != null) Typing.sent(c, speller.text());
+            if (speller != null && !speller.numbers) Typing.sent(c, speller.text());
             speller = null;
             ask("move 0");
             return;
@@ -419,7 +419,7 @@ final class ScrollMode implements WatchMode {
         }
         if (speller != null && command.equals("send")) {
             if (part[2].equals("Sent") || part[2].equals("Entered")) {
-                Typing.sent(c, speller.text());
+                if (!speller.numbers) Typing.sent(c, speller.text()); // may be a code or an amount
                 speller.clear();
             } else if (part[2].equals("Keyboard")) speller = null;
             else speller.typed = false; // the text stays in the box, and holding again exits

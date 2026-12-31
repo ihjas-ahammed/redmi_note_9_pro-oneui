@@ -38,6 +38,15 @@ public class KeypadTest {
         s.clear(); s.dial(good + "0" + hello); is(s.text(), "Good hello"); s.dial("0" + good + "0"); is(s.text(), "Good hello good ");
         s.clear(); s.dial(hello); s.dial("0" + keys("he") + "0444"); is(s.text(), "Hello he I"); // not a number
         s.dial("0500"); s.turn(-1); is(s.text(), "Hello he I 500");
+        s.clear(); is(s.dial("##123"), Speller.Did.TYPED); is(s.text(), "123"); is(s.dial("##"), Speller.Did.TYPED); is(s.text(), "123"); is(s.dial("#"), Speller.Did.SEND);
+        s.clear(); is(s.dial("##100#"), Speller.Did.SEND); is(s.text(), "100"); is(s.dial("0##9876543210"), Speller.Did.TYPED); is(s.text(), "100 9876543210");
+        s.clear(); s.dial(hello + "0##2030##0" + good); is(s.text(), "Hello 2030 good"); s.dial("##12*5"); is(s.text(), "Hello 2030 good15"); // letters again, and deleting in a number
+        s.clear(); is(s.dial("###"), Speller.Did.SEND); is(s.dial("66655##"), Speller.Did.TYPED); is(s.text(), "Ok");
+        Speller box = new Speller((start, first) -> "abc", "", "leave", true); // a box for numbers
+        is(box.help("Code", ""), Keypad.CARE);
+        is(box.dial("250"), Speller.Did.TYPED); is(box.text(), "250"); box.dial("*5"); is(box.text(), "255"); is(box.turn(1), false);
+        is(box.dial("#"), Speller.Did.SEND); is(box.text(), "255"); box.clear(); is(box.dial("##100#"), Speller.Did.SEND); is(box.text(), "100");
+        box.clear(); is(box.dial("12#50"), Speller.Did.TYPED); is(box.text(), "12.50"); box.clear(); box.dial("0044"); is(box.text(), "0044"); box.dial("****1"); is(box.text(), "1");
         s.clear(); s.dial("***"); is(s.text(), ""); is(s.back(), false);
         s.dial(hello); is(s.back(), true); is(s.text(), "Hell"); s.restore(); is(s.text(), "Hello");
         s = new Speller(w::order, "See you", "leave"); s.dial("8"); is(s.text(), "See yout");

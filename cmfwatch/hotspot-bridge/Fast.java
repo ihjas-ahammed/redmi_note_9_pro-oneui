@@ -39,6 +39,7 @@ final class Fast {
     private static boolean word(Context c, String code) {
         if (code == null || !code.matches("[0-9*#]{1,40}")) return false;
         if (code.matches("[*#]+")) return true; // delete or send, never somebody's number: with no box open it only shows a card
+        if (code.contains("##") && fromWatch(code)) return true; // the start of a number in a text, whatever its length
         java.util.concurrent.FutureTask<Boolean> ask = new java.util.concurrent.FutureTask<>(() -> {
             // The file counts only while the process that wrote it runs.
             String[] s = AdbShell.run("read s p t < " + BOX + " && grep -q '^dev.local.macros' /proc/$p/cmdline && echo \"box $s $t\"", 2000).trim().split(" ");

@@ -6,7 +6,7 @@ import java.util.function.Function;
 /**
  * Reads a number dialled on the watch as text, as an old phone's keypad types: 2 is a, 22 is b, 222 is c. A dialled number
  * has no pauses, so 66666 can be no or on, and the word list decides. 1 is a symbol (press again for the next), 0 a space,
- * * deletes, # sends.
+ * * deletes, # sends, ## starts a number and does not send: ##123 is 123, and another ## goes back to letters.
  */
 final class Keypad {
     static final String SYMBOLS = ".,?!'-:/@";
@@ -53,17 +53,26 @@ final class Keypad {
      * Only a 0 makes a space (the user's rule), so one word can be dialled in parts.
      */
     static List<String> read(String before, String dial, Function<String, List<String>> words) {
-        String d = dial.replace("#", "");
+        String d = dial;
+        boolean number = false;
         List<String> all = new ArrayList<>(List.of(before));
         for (int i = 0; i < d.length(); ) {
             char c = d.charAt(i);
             int end = i;
-            if (c >= '2' && c <= '9') while (end < d.length() && d.charAt(end) >= '2' && d.charAt(end) <= '9') end++;
+            if (c == '#') {
+                boolean two = d.startsWith("##", i);
+                if (two) number = !number;
+                i += two ? 2 : 1;
+                continue;
+            }
+            if (number && c != '*') while (end < d.length() && Character.isDigit(d.charAt(end))) end++;
+            else if (c >= '2' && c <= '9') while (end < d.length() && d.charAt(end) >= '2' && d.charAt(end) <= '9') end++;
             else while (end < d.length() && d.charAt(end) == c) end++;
             int n = end - i;
             String text = all.get(0);
             all = new ArrayList<>();
-            if (c == '0') all.add(text + " ".repeat(n));
+            if (number && c != '*') all.add(text + d.substring(i, end));
+            else if (c == '0') all.add(text + " ".repeat(n));
             else if (c == '*') all.add(text.substring(0, Math.max(0, text.length() - n)));
             else if (c == '1') for (int k = 0; k < SYMBOLS.length(); k++) all.add(text + SYMBOLS.charAt((n - 1 + k) % SYMBOLS.length()));
             else {
@@ -71,14 +80,35 @@ final class Keypad {
             }
             i = end;
         }
+        if (!d.contains("##")) d = d.replace("#", "");
         if (d.matches("[0-9]+") && !d.matches("0+")) { // 0 before a number keeps it from being an emergency number: 0100
             boolean marked = d.startsWith("01"), zero = d.length() > 1 && d.charAt(0) == '0';
-            String number = zero ? gap(before) + d.substring(1) : before + d;
-            all.remove(number);
-            all.add(marked ? 0 : all.size(), number);
+            String plain = zero ? gap(before) + d.substring(1) : before + d;
+            all.remove(plain);
+            all.add(marked ? 0 : all.size(), plain);
         }
         return all;
     }
+
+    /** Shown in an empty number box: 100, 101, 102, 108 and 112 alone are real emergency calls and never reach it. */
+    static final String CARE = "For 100 dial ##100";
+
+    /** The same for a box that takes only numbers: digits as they are, * deletes, # between them is the point, and ## changes nothing. */
+    static String number(String before, String dial) {
+        StringBuilder b = new StringBuilder(before);
+        String d = sends(dial) ? dial.substring(0, dial.length() - 1) : dial;
+        for (int i = 0; i < d.length(); i++) {
+            char c = d.charAt(i);
+            if (c == '*') { if (b.length() > 0) b.setLength(b.length() - 1); }
+            else if (c != '#') b.append(c);
+            else if (d.startsWith("##", i)) i++;
+            else if (b.indexOf(".") < 0) b.append(b.length() == 0 ? "0." : ".");
+        }
+        return b.toString();
+    }
+
+    /** Whether a dial ends in the # that sends. Two of them are the start or end of a number. */
+    static boolean sends(String dial) { return (dial.length() - dial.replaceAll("#+$", "").length()) % 2 == 1; }
 
     /** That 0 is also the space, unless there is one or nothing stands before it. */
     private static String gap(String text) {

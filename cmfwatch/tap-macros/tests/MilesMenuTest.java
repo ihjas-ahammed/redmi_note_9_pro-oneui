@@ -161,6 +161,26 @@ public class MilesMenuTest implements MilesMenu.Host {
         menu.click(); reply("goals list", "{\"daily\":[]}"); is(title, "No goals");
     }
 
+    /** With the dial keyboard on, amounts come from the watch's dial pad. */
+    void dialled() throws Exception {
+        Speller.keypad = d -> new ArrayList<>(List.of(d));
+        menu = new MilesMenu(this);
+        reply("timer status", "[]");
+        open("Finance"); reply("finance show", MONEY); open("Spend");
+        is(menu.typing(), true); is(title, "Amount"); is(text, Keypad.CARE);
+        menu.dial("250"); is(text, "250_");
+        menu.turn(1); menu.click(); is(text, "250_"); // the crown only leads to the dial pad
+        menu.dial("*"); is(text, "25_"); menu.twice(); is(text, "2_"); menu.dial("**"); is(text, Keypad.CARE);
+        menu.dial("#"); is(menu.typing(), false); is(title, "Spend"); menu.click(); // nothing typed: back, and in again
+        menu.dial("##100"); is(text, "100_"); menu.dial("123456"); has(text, "not added"); is(title, "Amount 100");
+        menu.dial("#50"); is(text, "100.50_"); menu.dial("#");
+        is(menu.typing(), false);
+        reply("finance categories", "[{\"id\":\"c1\",\"name\":\"Food\",\"type\":\"expense\"}]");
+        menu.click(); open("Cash"); is(title, "Spend 100.50?");
+        menu.click(); is(asked, "finance spend 100.50 --category c1 --account a2");
+        Speller.keypad = null;
+    }
+
     public static void main(String[] a) throws Exception {
         MilesMenuTest t = new MilesMenuTest();
         try { t.run(); } catch (Throwable e) { System.out.println("at: " + t.title + " | " + t.text + " | asked " + t.asked); throw e; }
@@ -170,6 +190,7 @@ public class MilesMenuTest implements MilesMenu.Host {
         m.turn(-1); is(m.click(), true); // next is one turn back
         m.turn(-1); m.click(); is(m.text(), "10"); // delete is two back
         m.click(); m.back(); is(m.text(), "1"); m.restore(); is(m.text(), "100");
+        new MilesMenuTest().dialled();
         System.out.println("Miles menu tests passed");
     }
 }
