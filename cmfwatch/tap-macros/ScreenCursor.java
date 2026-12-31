@@ -108,6 +108,14 @@ public final class ScreenCursor {
         try {
             if (args.length == 2 && args[0].equals("asktest")) c.askTest(args[1]);
             else if (args.length == 2 && args[0].equals("onetest")) c.oneTest(args[1]);
+            else if (args.length > 0 && args[0].equals("tree")) {
+                c.settle(300, 3000);
+                for (AccessibilityWindowInfo w : c.ui.getWindows()) {
+                    AccessibilityNodeInfo root = w.getRoot(PREFETCH);
+                    System.out.println("== window " + w.getType() + " " + (root == null ? "" : root.getPackageName()) + (w.isActive() ? " active" : ""));
+                    if (root != null && w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) c.tree(root, 0, args.length > 1 ? Integer.parseInt(args[1]) : 30);
+                }
+            }
             else if (args.length > 0 && args[0].equals("test")) c.test(args.length > 1);
             else { if (args.length > 1) c.home = args[1]; c.serve(Integer.parseInt(args[0])); }
         } finally {
@@ -205,6 +213,21 @@ public final class ScreenCursor {
         synchronized (this) { for (Item it : items) kinds.merge(it.kind, 1, Integer::sum); }
         String[] p = reply.split("\t", -1);
         System.out.println(step + " -> " + p[0] + (p[0].equals("T") ? " | " + p[1] : p.length > 2 ? " | " + p[2] : "") + " | page " + view + " " + kinds);
+    }
+
+    /** For learning how an app's page is built: every element that says or does something, with the first letters of its text. */
+    private void tree(AccessibilityNodeInfo n, int depth, int most) {
+        if (depth > 70 || !n.isVisibleToUser()) return;
+        String type = String.valueOf(n.getClassName()), id = n.getViewIdResourceName(), t = clean(n.getText()), d = clean(n.getContentDescription()), s = clean(n.getStateDescription());
+        String does = (n.isClickable() ? "C" : "") + (n.isLongClickable() ? "L" : "") + (n.isEditable() ? "E" : "") + (n.isScrollable() ? "S" : "") + (n.isFocusable() ? "f" : "") + (n.isSelected() ? "*" : "") + (n.isEnabled() ? "" : "x") + (n.isHeading() ? "H" : "");
+        if (!t.isEmpty() || !d.isEmpty() || !s.isEmpty() || id != null || !does.replace("f", "").isEmpty())
+            System.out.println(" ".repeat(Math.min(depth, 30)) + type.substring(type.lastIndexOf('.') + 1) + (id == null ? "" : " #" + id.substring(id.indexOf('/') + 1)) + " " + does
+                    + (t.isEmpty() ? "" : " t" + t.length() + "=" + t.substring(0, Math.min(most, t.length()))) + (d.isEmpty() ? "" : " d" + d.length() + "=" + d.substring(0, Math.min(most, d.length())))
+                    + (s.isEmpty() ? "" : " s=" + s) + " " + boxOf(n).toShortString());
+        for (int i = 0, count = n.getChildCount(); i < count; i++) {
+            AccessibilityNodeInfo c = n.getChild(i, PREFETCH);
+            if (c != null) tree(c, depth + 1, most);
+        }
     }
 
     /** Timings and where each label came from. Prints labels only when asked to. */
