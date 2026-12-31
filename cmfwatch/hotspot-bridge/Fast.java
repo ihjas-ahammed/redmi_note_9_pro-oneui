@@ -45,6 +45,7 @@ final class Fast {
             if (s.length != 3 || !s[0].equals("box")) return false;
             if (c.getSystemService(TelephonyManager.class).isEmergencyNumber(code)) return false;
             if (s[1].equals("1")) return true;
+            if (s[1].equals("3") && code.equals("1")) return true; // 66 is on, where 1 is search, write or actions
             // Closed: only what is no shortcut of any kind and too short for somebody's number.
             return SystemClock.elapsedRealtime() - Long.parseLong(s[2]) < 60000 && (code.length() < 10 || pressed(code))
                     && !code.startsWith("00") && !code.equals("1") && !code.equals("8")

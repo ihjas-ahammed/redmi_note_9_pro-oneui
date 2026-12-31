@@ -21,7 +21,8 @@ final class WhatsApp {
     }
 
     private static final class Found {
-        AccessibilityNodeInfo entry, search, field, list, voice;
+        AccessibilityNodeInfo entry, search, field, list, voice, send;
+        boolean picker;
         final List<AccessibilityNodeInfo> names = new ArrayList<>();
         long listArea;
     }
@@ -72,6 +73,8 @@ final class WhatsApp {
         if (id.equals("entry") && n.isEditable()) f.entry = n;
         else if (n.isEditable() && f.field == null) f.field = n;
         if (id.equals("conversations_row_contact_name") || id.equals("contactpicker_row_name")) f.names.add(n);
+        if (id.equals("contactpicker_row_name")) f.picker = true;
+        if (id.equals("send") && n.isClickable()) f.send = n;
         if (f.search == null && (id.equals("my_search_bar") || id.equals("menuitem_search") || id.equals("search_bar_inner_layout"))) f.search = n;
         if (isVoice(n, id)) f.voice = n;
         if (n.isScrollable()) {
@@ -160,7 +163,8 @@ final class WhatsApp {
     }
 
     private static void list(Found f, List<ScreenCursor.Item> out, ScreenCursor.Shape shape) {
-        shape.view = f.field != null ? "search" : "list";
+        shape.view = f.picker || f.send != null ? "pick" : f.field != null ? "search" : "list"; // pick: whom to forward to
+        if (f.send != null) out.add(item(f.send, "Send", "Send"));
         AccessibilityNodeInfo search = f.field != null ? f.field : f.search == null ? null : press(f.search);
         String typed = f.field == null || f.field.isShowingHintText() ? "" : ScreenCursor.clean(f.field.getText());
         if (isHint(typed)) typed = "";
@@ -175,9 +179,50 @@ final class WhatsApp {
             out.add(it);
         }
         // After a search the results come first; otherwise search does.
-        shape.start = !typed.isEmpty() && out.size() > shape.head ? shape.head : 0;
+        shape.start = f.send == null && !typed.isEmpty() && out.size() > shape.head ? shape.head : 0;
         shape.tail = 0;
-        if (f.field != null) { back(out); shape.tail = 1; }
+        if (f.field != null || f.picker) { back(out); shape.tail = 1; }
+    }
+
+    private static AccessibilityNodeInfo bar(AccessibilityNodeInfo n, int depth) {
+        if (depth > 40 || !n.isVisibleToUser()) return null;
+        if (id(n).equals("action_mode_bar")) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i, ScreenCursor.PREFETCH), found = c == null ? null : bar(c, depth + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Whether this window is a list of choices, as under the three dots. */
+    static boolean menu(AccessibilityNodeInfo root) { return !texts(root, "title").isEmpty() && bar(root, 0) == null; }
+
+    /** The buttons for a message pressed long, forward first. False when there are none. */
+    static boolean actions(AccessibilityNodeInfo root, List<ScreenCursor.Item> out, ScreenCursor.Shape shape) {
+        AccessibilityNodeInfo bar = bar(root, 0);
+        if (bar == null) return false;
+        ScreenCursor.Item cancel = null;
+        List<ScreenCursor.Item> all = new ArrayList<>();
+        java.util.ArrayDeque<AccessibilityNodeInfo> left = new java.util.ArrayDeque<>(List.of(bar));
+        while (!left.isEmpty()) {
+            AccessibilityNodeInfo n = left.poll();
+            for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i, ScreenCursor.PREFETCH); if (c != null && c.isVisibleToUser()) left.add(c); }
+            String name = ScreenCursor.own(n);
+            if (!n.isClickable() || name.isEmpty()) continue;
+            ScreenCursor.Item it = item(n, name, "Action");
+            if (id(n).equals("action_mode_close_button")) { cancel = it; it.label = "Cancel"; } else all.add(it);
+        }
+        all.sort((x, y) -> rank(x.label) - rank(y.label));
+        out.addAll(all);
+        if (cancel != null) out.add(cancel);
+        shape.view = "actions";
+        shape.tail = 0;
+        note(root, "actions", out);
+        return !out.isEmpty();
+    }
+    static int rank(String label) {
+        String s = label.toLowerCase(Locale.ROOT);
+        return s.startsWith("forward") ? 0 : s.startsWith("share") ? 1 : s.startsWith("reply") ? 2 : s.startsWith("more") ? 3 : 4;
     }
 
     private static String unread(AccessibilityNodeInfo n, int depth) {

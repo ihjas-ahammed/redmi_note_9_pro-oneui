@@ -28,6 +28,7 @@ public final class WatchKeys extends Service {
     private volatile boolean closed;
     private long lastAction, deadline;
     private final Crown crown = new Crown();
+    private String opened; // 662 or 6621: "whatsapp" or "search", else null
     private volatile WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 661 (Spotify) or 11 (Miles); shortcuts are paused while one is on
     private String modeName;
     private boolean testApps;
@@ -72,10 +73,15 @@ public final class WatchKeys extends Service {
         if (active == this && run && (special || "key".equals(i.getAction()))) {
             startForeground(47, notice());
             if (!special) key(i.getIntExtra("code", 0)); // test hook, root only: this service is not exported
-            else if (mode != null && i.getAction().equals(modeName)) endMode(false);
-            else {
+            else if (mode != null && i.getAction().equals(modeName)) {
+                String to = i.getStringExtra("go");
+                // The same code again exits. 6621 is for searching once more.
+                if (to == null || !(mode instanceof ScrollMode) || to.equals("whatsapp") && to.equals(opened)) endMode(false);
+                else ((ScrollMode) mode).go(opened = to);
+            } else {
                 unlinger();
                 if (mode != null) mode.close(false);
+                opened = i.getStringExtra("go");
                 startMode(i.getAction());
             }
             return START_NOT_STICKY;
@@ -96,7 +102,7 @@ public final class WatchKeys extends Service {
         }
         if (run) getSystemService(NotificationManager.class).cancel(48);
         startForeground(47, notice());
-        if (special) { modeOnly = true; startMode(i.getAction()); }
+        if (special) { modeOnly = true; opened = i.getStringExtra("go"); startMode(i.getAction()); }
         try {
             remoteUid = getPackageManager().getPackageUid(REMOTE, 0);
             deadline = run ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + 120000L;
@@ -251,7 +257,7 @@ public final class WatchKeys extends Service {
         else if (name.equals("spotify")) mode = new SpotifyMode(this, CHANNEL, crown);
         else if (name.equals("miles")) mode = new MilesMode(this, CHANNEL, crown, () -> { if (mode instanceof MilesMode) endMode(false); });
         else if (name.equals("letter")) mode = new LetterMode(this, () -> { if (mode instanceof LetterMode) endMode(false); });
-        else mode = new ScrollMode(this, CHANNEL, testApps, crown);
+        else mode = new ScrollMode(this, CHANNEL, testApps, crown, opened);
     }
 
     /** Leaves the mode and puts the watch shortcuts back as they were. */
@@ -286,6 +292,7 @@ public final class WatchKeys extends Service {
     private void comeBack() {
         String what = lingering;
         unlinger();
+        opened = null;
         if (what.equals("run")) { announced = true; buzz(true); ping(true, false); }
         else { buzz(true); startMode(what); }
     }

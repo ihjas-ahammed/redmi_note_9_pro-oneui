@@ -54,7 +54,7 @@
 .method static gate(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroid/os/Bundle;
     .locals 9
 
-    .line 157
+    .line 158
     const-string v0, "run"
 
     const-string v1, "quick"
@@ -75,19 +75,19 @@
 
     goto/16 :goto_1
 
-    .line 158
+    .line 159
     :cond_0
     invoke-static {}, Landroid/os/Binder;->clearCallingIdentity()J
 
     move-result-wide v2
 
-    .line 160
+    .line 161
     :try_start_0
     new-instance v5, Landroid/os/Bundle;
 
     invoke-direct {v5}, Landroid/os/Bundle;-><init>()V
 
-    .line 161
+    .line 162
     invoke-virtual {v1, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
     move-result v6
@@ -118,7 +118,7 @@
 
     goto :goto_0
 
-    .line 162
+    .line 163
     :cond_3
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
@@ -136,7 +136,7 @@
 
     goto :goto_0
 
-    .line 163
+    .line 164
     :cond_4
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
@@ -150,7 +150,7 @@
 
     if-eqz p1, :cond_6
 
-    .line 164
+    .line 165
     const-string p1, "tel"
 
     invoke-static {p1, p2, v4}, Landroid/net/Uri;->fromParts(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;
@@ -167,14 +167,14 @@
 
     move-result-object p1
 
-    .line 165
+    .line 166
     const-string v0, "Hotspot123"
 
     const-string v1, "no-call shortcut"
 
     invoke-static {v0, v1}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 166
+    .line 167
     if-nez p1, :cond_5
 
     move v7, v8
@@ -188,30 +188,30 @@
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
-    .line 167
+    .line 168
     nop
 
-    .line 168
+    .line 169
     :goto_0
     nop
 
-    .line 169
+    .line 170
     invoke-static {v2, v3}, Landroid/os/Binder;->restoreCallingIdentity(J)V
 
-    .line 168
+    .line 169
     return-object v5
 
-    .line 167
+    .line 168
     :cond_6
     nop
 
-    .line 169
+    .line 170
     invoke-static {v2, v3}, Landroid/os/Binder;->restoreCallingIdentity(J)V
 
-    .line 167
+    .line 168
     return-object v4
 
-    .line 169
+    .line 170
     :catchall_0
     move-exception p0
 
@@ -219,7 +219,7 @@
 
     throw p0
 
-    .line 157
+    .line 158
     :cond_7
     :goto_1
     return-object v4
@@ -228,17 +228,17 @@
 .method static handle(Ldev/local/hotspot/Redirect;Landroid/net/Uri;)Z
     .locals 13
 
-    .line 108
+    .line 109
     invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J
 
     move-result-wide v3
 
-    .line 109
+    .line 110
     invoke-virtual {p0}, Ldev/local/hotspot/Redirect;->getApplicationContext()Landroid/content/Context;
 
     move-result-object v8
 
-    .line 110
+    .line 111
     const/4 v0, 0x0
 
     if-eqz p1, :cond_2
@@ -257,7 +257,7 @@
 
     goto :goto_0
 
-    .line 111
+    .line 112
     :cond_0
     invoke-virtual {p1}, Landroid/net/Uri;->getSchemeSpecificPart()Ljava/lang/String;
 
@@ -273,12 +273,12 @@
 
     move-result-object v10
 
-    .line 112
+    .line 113
     invoke-static {v8, v9}, Ldev/local/hotspot/Fast;->word(Landroid/content/Context;Ljava/lang/String;)Z
 
     move-result v7
 
-    .line 113
+    .line 114
     if-nez v7, :cond_1
 
     invoke-static {v8, v9}, Ldev/local/hotspot/Fast;->quick(Landroid/content/Context;Ljava/lang/String;)Z
@@ -289,7 +289,7 @@
 
     return v0
 
-    .line 115
+    .line 116
     :cond_1
     new-instance v1, Ljava/util/concurrent/CountDownLatch;
 
@@ -299,10 +299,10 @@
 
     sput-object v1, Ldev/local/hotspot/Fast;->hidden:Ljava/util/concurrent/CountDownLatch;
 
-    .line 116
+    .line 117
     invoke-static {v9, v3, v4}, Ldev/local/hotspot/ShortcutStatus;->accepted(Ljava/lang/String;J)V
 
-    .line 118
+    .line 119
     new-instance v5, Ljava/util/concurrent/FutureTask;
 
     new-instance v2, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda4;
@@ -311,7 +311,7 @@
 
     invoke-direct {v5, v2}, Ljava/util/concurrent/FutureTask;-><init>(Ljava/util/concurrent/Callable;)V
 
-    .line 122
+    .line 123
     new-instance v2, Ljava/lang/Thread;
 
     const-string v6, "music?"
@@ -320,14 +320,14 @@
 
     invoke-virtual {v2}, Ljava/lang/Thread;->start()V
 
-    .line 123
+    .line 124
     new-array v11, p1, [Ldev/local/hotspot/Dark$Session;
 
     const/4 v2, 0x0
 
     aput-object v2, v11, v0
 
-    .line 124
+    .line 125
     new-instance v6, Ljava/lang/Thread;
 
     new-instance v0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda5;
@@ -338,10 +338,10 @@
 
     invoke-direct {v6, v0, v2}, Ljava/lang/Thread;-><init>(Ljava/lang/Runnable;Ljava/lang/String;)V
 
-    .line 125
+    .line 126
     invoke-virtual {v6}, Ljava/lang/Thread;->start()V
 
-    .line 126
+    .line 127
     new-instance v12, Ljava/lang/Thread;
 
     new-instance v0, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda6;
@@ -354,13 +354,13 @@
 
     invoke-direct {v12, v0, p0}, Ljava/lang/Thread;-><init>(Ljava/lang/Runnable;Ljava/lang/String;)V
 
-    .line 139
+    .line 140
     invoke-virtual {v12}, Ljava/lang/Thread;->start()V
 
-    .line 140
+    .line 141
     return p1
 
-    .line 110
+    .line 111
     :cond_2
     :goto_0
     return v0
@@ -374,7 +374,7 @@
         }
     .end annotation
 
-    .line 119
+    .line 120
     const-class v0, Landroid/media/AudioManager;
 
     invoke-virtual {p0, v0}, Landroid/content/Context;->getSystemService(Ljava/lang/Class;)Ljava/lang/Object;
@@ -383,7 +383,7 @@
 
     check-cast p0, Landroid/media/AudioManager;
 
-    .line 120
+    .line 121
     invoke-virtual {p0}, Landroid/media/AudioManager;->isMusicActive()Z
 
     move-result v0
@@ -402,7 +402,7 @@
 .method static synthetic lambda$handle$3([Ldev/local/hotspot/Dark$Session;Landroid/content/Context;ZLjava/lang/String;)V
     .locals 1
 
-    .line 124
+    .line 125
     const/4 v0, 0x0
 
     if-nez p2, :cond_0
@@ -429,7 +429,7 @@
 .method static synthetic lambda$handle$4(Ljava/util/concurrent/FutureTask;)V
     .locals 2
 
-    .line 133
+    .line 134
     :try_start_0
     invoke-virtual {p0}, Ljava/util/concurrent/FutureTask;->get()Ljava/lang/Object;
 
@@ -478,7 +478,7 @@
 
     invoke-static {v0, p0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 134
+    .line 135
     :cond_0
     :goto_0
     return-void
@@ -487,7 +487,7 @@
 .method static synthetic lambda$handle$5(Ljava/util/concurrent/CountDownLatch;Ldev/local/hotspot/Redirect;JLjava/util/concurrent/FutureTask;Ljava/lang/Thread;ZLandroid/content/Context;Ljava/lang/String;Ljava/lang/String;[Ldev/local/hotspot/Dark$Session;)V
     .locals 3
 
-    .line 128
+    .line 129
     :try_start_0
     sget-object v0, Ljava/util/concurrent/TimeUnit;->MILLISECONDS:Ljava/util/concurrent/TimeUnit;
 
@@ -502,18 +502,18 @@
     :catch_0
     move-exception v0
 
-    .line 129
+    .line 130
     :goto_0
     invoke-virtual {p1}, Ldev/local/hotspot/Redirect;->cancelCall()V
 
-    .line 130
+    .line 131
     invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J
 
     move-result-wide v0
 
     sub-long/2addr v0, p2
 
-    .line 131
+    .line 132
     invoke-virtual {p0}, Ljava/util/concurrent/CountDownLatch;->getCount()J
 
     move-result-wide p0
@@ -562,12 +562,12 @@
 
     move-result-object p0
 
-    .line 130
+    .line 131
     const-string p2, "Hotspot123"
 
     invoke-static {p2, p0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 132
+    .line 133
     new-instance p0, Ljava/lang/Thread;
 
     new-instance p2, Ldev/local/hotspot/Fast$$ExternalSyntheticLambda0;
@@ -578,10 +578,10 @@
 
     invoke-direct {p0, p2, p3}, Ljava/lang/Thread;-><init>(Ljava/lang/Runnable;Ljava/lang/String;)V
 
-    .line 134
+    .line 135
     invoke-virtual {p0}, Ljava/lang/Thread;->start()V
 
-    .line 135
+    .line 136
     const-wide/16 p2, 0xbb8
 
     :try_start_1
@@ -594,7 +594,7 @@
     :catch_1
     move-exception p0
 
-    .line 136
+    .line 137
     :goto_2
     if-nez p6, :cond_1
 
@@ -604,11 +604,11 @@
 
     return-void
 
-    .line 137
+    .line 138
     :cond_1
     invoke-static {p8}, Ldev/local/hotspot/Fast;->type(Ljava/lang/String;)V
 
-    .line 138
+    .line 139
     aget-object p0, p10, p1
 
     if-eqz p0, :cond_2
@@ -617,7 +617,7 @@
 
     invoke-virtual {p0}, Ldev/local/hotspot/Dark$Session;->release()V
 
-    .line 139
+    .line 140
     :cond_2
     return-void
 .end method
@@ -625,7 +625,7 @@
 .method static synthetic lambda$refresh$1(Landroid/content/Context;)V
     .locals 4
 
-    .line 80
+    .line 81
     :try_start_0
     const-string v0, "cd /data/data/dev.local.macros/files/macros && grep -H -E \'^(number|script|watchaudio|watchplay|watchmic|recorder|milesjid|milestext)=\' *.meta; echo done"
 
@@ -635,7 +635,7 @@
 
     move-result-object v0
 
-    .line 81
+    .line 82
     const-string v1, "done"
 
     invoke-virtual {v0, v1}, Ljava/lang/String;->endsWith(Ljava/lang/String;)Z
@@ -674,7 +674,7 @@
 
     const-string v3, "$1,"
 
-    .line 82
+    .line 83
     invoke-virtual {v0, v2, v3}, Ljava/lang/String;->replaceAll(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object v0
@@ -695,7 +695,7 @@
     :try_end_0
     .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
 
-    .line 83
+    .line 84
     :cond_0
     goto :goto_0
 
@@ -728,7 +728,7 @@
 
     invoke-static {v0, p0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 84
+    .line 85
     :goto_0
     return-void
 .end method
@@ -771,7 +771,7 @@
 
     move-result-object v4
 
-    if-ne v1, v2, :cond_5
+    if-ne v1, v2, :cond_6
 
     aget-object v1, v0, v3
 
@@ -823,8 +823,32 @@
 
     return-object p0
 
-    .line 49
+    .line 48
     :cond_2
+    aget-object v2, v0, v1
+
+    const-string v5, "3"
+
+    invoke-virtual {v2, v5}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v2
+
+    if-eqz v2, :cond_3
+
+    invoke-virtual {p1, v4}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v2
+
+    if-eqz v2, :cond_3
+
+    invoke-static {v1}, Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;
+
+    move-result-object p0
+
+    return-object p0
+
+    .line 50
+    :cond_3
     invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J
 
     move-result-wide v5
@@ -843,7 +867,7 @@
 
     cmp-long v0, v5, v7
 
-    if-gez v0, :cond_4
+    if-gez v0, :cond_5
 
     invoke-virtual {p1}, Ljava/lang/String;->length()I
 
@@ -851,29 +875,29 @@
 
     const/16 v2, 0xa
 
-    if-lt v0, v2, :cond_3
+    if-lt v0, v2, :cond_4
 
     invoke-static {p1}, Ldev/local/hotspot/Fast;->pressed(Ljava/lang/String;)Z
 
     move-result v0
 
-    if-eqz v0, :cond_4
+    if-eqz v0, :cond_5
 
-    .line 50
-    :cond_3
+    .line 51
+    :cond_4
     const-string v0, "00"
 
     invoke-virtual {p1, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
 
     move-result v0
 
-    if-nez v0, :cond_4
+    if-nez v0, :cond_5
 
     invoke-virtual {p1, v4}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
     move-result v0
 
-    if-nez v0, :cond_4
+    if-nez v0, :cond_5
 
     const-string v0, "8"
 
@@ -881,9 +905,9 @@
 
     move-result v0
 
-    if-nez v0, :cond_4
+    if-nez v0, :cond_5
 
-    .line 51
+    .line 52
     const-string v0, "tel"
 
     const/4 v2, 0x0
@@ -898,9 +922,9 @@
 
     move-result-object v0
 
-    if-nez v0, :cond_4
+    if-nez v0, :cond_5
 
-    .line 52
+    .line 53
     invoke-static {p0}, Ldev/local/hotspot/Fast;->store(Landroid/content/Context;)Landroid/content/SharedPreferences;
 
     move-result-object p0
@@ -925,16 +949,16 @@
 
     move-result p0
 
-    if-nez p0, :cond_4
+    if-nez p0, :cond_5
 
     move v3, v1
 
     goto :goto_0
 
-    :cond_4
+    :cond_5
     nop
 
-    .line 49
+    .line 50
     :goto_0
     invoke-static {v3}, Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;
 
@@ -943,7 +967,7 @@
     return-object p0
 
     .line 45
-    :cond_5
+    :cond_6
     :goto_1
     return-object v4
 .end method
@@ -951,7 +975,7 @@
 .method static synthetic lambda$work$6(Landroid/content/Context;Ljava/lang/String;)V
     .locals 1
 
-    .line 187
+    .line 188
     const/4 v0, 0x0
 
     invoke-static {p0, p1, v0}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
@@ -976,12 +1000,12 @@
         }
     .end annotation
 
-    .line 88
+    .line 89
     new-instance v0, Ljava/util/HashMap;
 
     invoke-direct {v0}, Ljava/util/HashMap;-><init>()V
 
-    .line 89
+    .line 90
     new-instance v1, Ljava/util/HashSet;
 
     invoke-direct {v1}, Ljava/util/HashSet;-><init>()V
@@ -990,7 +1014,7 @@
 
     invoke-direct {v2}, Ljava/util/TreeSet;-><init>()V
 
-    .line 90
+    .line 91
     const-string v3, "\\r?\\n"
 
     invoke-virtual {p0, v3}, Ljava/lang/String;->split(Ljava/lang/String;)[Ljava/lang/String;
@@ -1008,7 +1032,7 @@
 
     aget-object v6, p0, v5
 
-    .line 91
+    .line 92
     const-string v7, ".meta:"
 
     invoke-virtual {v6, v7}, Ljava/lang/String;->indexOf(Ljava/lang/String;)I
@@ -1021,14 +1045,14 @@
 
     move-result v8
 
-    .line 92
+    .line 93
     if-ltz v7, :cond_2
 
     if-gez v8, :cond_0
 
     goto :goto_1
 
-    .line 93
+    .line 94
     :cond_0
     invoke-virtual {v6, v4, v7}, Ljava/lang/String;->substring(II)Ljava/lang/String;
 
@@ -1050,7 +1074,7 @@
 
     move-result-object v6
 
-    .line 94
+    .line 95
     const-string v8, "number"
 
     invoke-virtual {v7, v8}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
@@ -1063,7 +1087,7 @@
 
     goto :goto_1
 
-    .line 95
+    .line 96
     :cond_1
     invoke-virtual {v6}, Ljava/lang/String;->isEmpty()Z
 
@@ -1081,14 +1105,14 @@
 
     invoke-interface {v1, v9}, Ljava/util/Set;->add(Ljava/lang/Object;)Z
 
-    .line 90
+    .line 91
     :cond_2
     :goto_1
     add-int/lit8 v5, v5, 0x1
 
     goto :goto_0
 
-    .line 97
+    .line 98
     :cond_3
     invoke-interface {v0}, Ljava/util/Map;->entrySet()Ljava/util/Set;
 
@@ -1112,7 +1136,7 @@
 
     check-cast v3, Ljava/util/Map$Entry;
 
-    .line 98
+    .line 99
     invoke-interface {v3}, Ljava/util/Map$Entry;->getKey()Ljava/lang/Object;
 
     move-result-object v4
@@ -1147,7 +1171,7 @@
 
     goto :goto_2
 
-    .line 100
+    .line 101
     :cond_5
     invoke-interface {v1}, Ljava/util/Set;->iterator()Ljava/util/Iterator;
 
@@ -1181,7 +1205,7 @@
 
     goto :goto_3
 
-    .line 101
+    .line 102
     :cond_7
     return-object v2
 .end method
@@ -1189,7 +1213,7 @@
 .method static pressed(Ljava/lang/String;)Z
     .locals 6
 
-    .line 61
+    .line 62
     const-string v0, "[2-9*#]+"
 
     invoke-virtual {p0, v0}, Ljava/lang/String;->matches(Ljava/lang/String;)Z
@@ -1202,11 +1226,11 @@
 
     return v1
 
-    .line 62
+    .line 63
     :cond_0
     nop
 
-    .line 63
+    .line 64
     const/4 v0, 0x1
 
     move v2, v0
@@ -1239,7 +1263,7 @@
 
     goto :goto_0
 
-    .line 64
+    .line 65
     :cond_2
     mul-int/lit8 v3, v3, 0x3
 
@@ -1260,7 +1284,7 @@
 .method private static quick(Landroid/content/Context;Ljava/lang/String;)Z
     .locals 6
 
-    .line 145
+    .line 146
     const/4 v0, 0x0
 
     if-eqz p1, :cond_4
@@ -1275,7 +1299,7 @@
 
     goto :goto_1
 
-    .line 146
+    .line 147
     :cond_0
     const-string v1, "tel"
 
@@ -1293,10 +1317,10 @@
 
     if-nez v1, :cond_3
 
-    .line 147
+    .line 148
     nop
 
-    .line 148
+    .line 149
     invoke-static {p0}, Ldev/local/hotspot/Fast;->store(Landroid/content/Context;)Landroid/content/SharedPreferences;
 
     move-result-object v1
@@ -1334,7 +1358,7 @@
 
     goto :goto_0
 
-    .line 149
+    .line 150
     :cond_1
     if-eqz v4, :cond_2
 
@@ -1367,7 +1391,7 @@
 
     return v0
 
-    .line 151
+    .line 152
     :cond_3
     :try_start_0
     const-class v1, Landroid/telephony/TelephonyManager;
@@ -1388,13 +1412,13 @@
 
     return p0
 
-    .line 152
+    .line 153
     :catch_0
     move-exception p0
 
     return v0
 
-    .line 145
+    .line 146
     :cond_4
     :goto_1
     return v0
@@ -1403,12 +1427,12 @@
 .method static refresh(Landroid/content/Context;)V
     .locals 2
 
-    .line 77
+    .line 78
     if-nez p0, :cond_0
 
     return-void
 
-    .line 78
+    .line 79
     :cond_0
     new-instance v0, Ljava/lang/Thread;
 
@@ -1420,20 +1444,20 @@
 
     invoke-direct {v0, v1, p0}, Ljava/lang/Thread;-><init>(Ljava/lang/Runnable;Ljava/lang/String;)V
 
-    .line 84
+    .line 85
     invoke-virtual {v0}, Ljava/lang/Thread;->start()V
 
-    .line 85
+    .line 86
     return-void
 .end method
 
 .method private static resume(Landroid/media/AudioManager;)V
     .locals 5
 
-    .line 193
+    .line 194
     nop
 
-    .line 194
+    .line 195
     const/4 v0, 0x0
 
     move v1, v0
@@ -1445,12 +1469,12 @@
 
     if-ge v1, v3, :cond_4
 
-    .line 195
+    .line 196
     const-wide/16 v3, 0x96
 
     invoke-static {v3, v4}, Landroid/os/SystemClock;->sleep(J)V
 
-    .line 196
+    .line 197
     invoke-virtual {p0}, Landroid/media/AudioManager;->getMode()I
 
     move-result v3
@@ -1461,7 +1485,7 @@
 
     goto :goto_2
 
-    .line 197
+    .line 198
     :cond_0
     invoke-virtual {p0}, Landroid/media/AudioManager;->isMusicActive()Z
 
@@ -1471,7 +1495,7 @@
 
     return-void
 
-    .line 198
+    .line 199
     :cond_1
     const/4 v3, 0x1
 
@@ -1481,7 +1505,7 @@
 
     if-ne v2, v4, :cond_3
 
-    .line 199
+    .line 200
     filled-new-array {v0, v3}, [I
 
     move-result-object v1
@@ -1493,7 +1517,7 @@
 
     aget v2, v1, v0
 
-    .line 200
+    .line 201
     new-instance v3, Landroid/view/KeyEvent;
 
     const/16 v4, 0x7e
@@ -1502,12 +1526,12 @@
 
     invoke-virtual {p0, v3}, Landroid/media/AudioManager;->dispatchMediaKeyEvent(Landroid/view/KeyEvent;)V
 
-    .line 199
+    .line 200
     add-int/lit8 v0, v0, 0x1
 
     goto :goto_1
 
-    .line 201
+    .line 202
     :cond_2
     const-string p0, "Hotspot123"
 
@@ -1515,17 +1539,17 @@
 
     invoke-static {p0, v0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 202
+    .line 203
     return-void
 
-    .line 194
+    .line 195
     :cond_3
     :goto_2
     add-int/lit8 v1, v1, 0x1
 
     goto :goto_0
 
-    .line 205
+    .line 206
     :cond_4
     return-void
 .end method
@@ -1533,7 +1557,7 @@
 .method private static store(Landroid/content/Context;)Landroid/content/SharedPreferences;
     .locals 2
 
-    .line 104
+    .line 105
     const-string v0, "codes"
 
     const/4 v1, 0x0
@@ -1548,7 +1572,7 @@
 .method private static type(Ljava/lang/String;)V
     .locals 3
 
-    .line 70
+    .line 71
     const-string v0, "Hotspot123"
 
     :try_start_0
@@ -1580,14 +1604,14 @@
 
     invoke-static {p0, v1}, Ldev/local/hotspot/AdbShell;->run(Ljava/lang/String;I)Ljava/lang/String;
 
-    .line 71
+    .line 72
     const-string p0, "a word for the text box"
 
     invoke-static {v0, p0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
     :try_end_0
     .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
 
-    .line 72
+    .line 73
     goto :goto_0
 
     :catch_0
@@ -1617,7 +1641,7 @@
 
     invoke-static {v0, p0}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 73
+    .line 74
     :goto_0
     return-void
 .end method
@@ -1664,7 +1688,7 @@
 
     invoke-direct {v1, v2}, Ljava/util/concurrent/FutureTask;-><init>(Ljava/util/concurrent/Callable;)V
 
-    .line 54
+    .line 55
     new-instance p0, Ljava/lang/Thread;
 
     const-string p1, "word?"
@@ -1673,7 +1697,7 @@
 
     invoke-virtual {p0}, Ljava/lang/Thread;->start()V
 
-    .line 55
+    .line 56
     :try_start_0
     sget-object p0, Ljava/util/concurrent/TimeUnit;->MILLISECONDS:Ljava/util/concurrent/TimeUnit;
 
@@ -1693,7 +1717,7 @@
 
     return p0
 
-    .line 56
+    .line 57
     :catch_0
     move-exception p0
 
@@ -1734,7 +1758,7 @@
 .method private static work(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ldev/local/hotspot/Dark$Session;)V
     .locals 2
 
-    .line 175
+    .line 176
     if-eqz p2, :cond_0
 
     :try_start_0
@@ -1744,7 +1768,7 @@
 
     goto :goto_0
 
-    .line 177
+    .line 178
     :cond_0
     invoke-static {p1}, Ldev/local/hotspot/Redirect;->lookup(Ljava/lang/String;)Ljava/lang/String;
 
@@ -1768,7 +1792,7 @@
 
     move-result-object p2
 
-    .line 178
+    .line 179
     invoke-virtual {p2}, Ljava/lang/String;->isEmpty()Z
 
     move-result v0
@@ -1814,7 +1838,7 @@
     :try_end_0
     .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
 
-    .line 180
+    .line 181
     :goto_0
     goto :goto_1
 
@@ -1843,7 +1867,7 @@
 
     move-result-object p1
 
-    .line 181
+    .line 182
     :goto_1
     new-instance p2, Ljava/lang/StringBuilder;
 
@@ -1867,12 +1891,12 @@
 
     invoke-static {v0, p2}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 182
+    .line 183
     if-eqz p3, :cond_2
 
     invoke-virtual {p3}, Ldev/local/hotspot/Dark$Session;->release()V
 
-    .line 183
+    .line 184
     :cond_2
     const-string p2, "screenoff-pending"
 
@@ -1882,7 +1906,7 @@
 
     if-eqz p2, :cond_3
 
-    .line 184
+    .line 185
     const-wide/16 p2, 0x1f4
 
     :try_start_1
@@ -1923,12 +1947,12 @@
 
     invoke-static {v0, p2}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 186
+    .line 187
     :cond_3
     :goto_2
     nop
 
-    .line 187
+    .line 188
     invoke-virtual {p1}, Ljava/lang/String;->trim()Ljava/lang/String;
 
     move-result-object p2
@@ -1953,10 +1977,10 @@
 
     invoke-virtual {p2, p3}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
 
-    .line 188
+    .line 189
     :cond_4
     invoke-static {p0}, Ldev/local/hotspot/Fast;->refresh(Landroid/content/Context;)V
 
-    .line 189
+    .line 190
     return-void
 .end method

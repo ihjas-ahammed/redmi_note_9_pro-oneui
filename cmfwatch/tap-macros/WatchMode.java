@@ -14,6 +14,8 @@ interface WatchMode {
     default boolean typing() { return false; }
     /** Text is being typed: not in a box left open after sending. */
     default boolean writing() { return typing(); }
+    /** A dial of 1 alone is for this mode now, and comes to dial(). May be asked from any thread. */
+    default boolean one() { return false; }
     default void dial(String digits) {}
     /** Crown held. True when that should end the mode. */
     boolean hold();

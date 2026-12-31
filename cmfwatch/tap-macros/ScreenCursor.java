@@ -27,6 +27,8 @@ import java.util.Set;
  * "set TEXT" (base64), "send", "hide" and "check", answered with "K" while the box is still there.
  * "pause", "resume" and "end" press those buttons of whatever is recording, "rec" answers "R", 1 while the app in
  * front records, and "note" sends a finished voice clip to a WhatsApp chat.
+ * "chats" opens WhatsApp's list, "find" its search, and "one" is a dial of 1: search, message box, or what can be done with
+ * the message clicked last.
  * On the home screen the reply to "move" and "click" is "H", since the app offers a list of apps instead;
  * "home" answers "H" or "N".
  */
@@ -105,6 +107,7 @@ public final class ScreenCursor {
         ScreenCursor c = new ScreenCursor();
         try {
             if (args.length == 2 && args[0].equals("asktest")) c.askTest(args[1]);
+            else if (args.length == 2 && args[0].equals("onetest")) c.oneTest(args[1]);
             else if (args.length > 0 && args[0].equals("test")) c.test(args.length > 1);
             else { if (args.length > 1) c.home = args[1]; c.serve(Integer.parseInt(args[0])); }
         } finally {
@@ -137,6 +140,62 @@ public final class ScreenCursor {
             Root.sh("input keyevent KEYCODE_HOME");
             Thread.sleep(800);
         }
+    }
+
+    /** Walks through what a dial of 1 does, only in the chat with this name, which should be the AI's. Never sends. Prints button names, no messages or people. */
+    private void oneTest(String chat) throws Exception {
+        Thread reader = new Thread(this::keepFresh, "screen");
+        reader.setDaemon(true);
+        reader.start();
+        say("chats", handle("chats"));
+        if (!shows("list")) return;
+        for (int i = 0; i < 25; i++) handle("move 2");
+        say("far down, search in the list: " + (first("Search") != null), "");
+        say("1", handle("one"));
+        for (int i = 0; i < 8; i++) {
+            Thread.sleep(300);
+            say("  " + i * 300 + " ms: keyboard " + keyboardOpen() + ", box " + (box() != null), "");
+        }
+        System.out.println(put(chat).startsWith("K") ? "put" : "not put");
+        for (int i = 0; i < 4; i++) { Thread.sleep(300); say("  box " + (box() != null), ""); }
+        say("typed", send());
+        Item row = null;
+        synchronized (this) { for (Item it : items) if (it.kind.equals("Chat") && it.label.equals(chat) && row == null) row = it; }
+        if (row == null) { System.out.println("no such chat"); return; }
+        say("open", press(row, ""));
+        if (!isChat() || !WhatsApp.title(front()).equals(chat)) { System.out.println("not that chat"); return; }
+        for (int i = 0; i < 6; i++) handle("move -3");
+        say("1 after scrolling up", handle("one"));
+        say("hide", handle("hide"));
+        Item message = first("Message");
+        if (message == null) { System.out.println("no message"); return; }
+        synchronized (this) { current = message; index = items.indexOf(message); }
+        say("click", handle("click"));
+        say("1 for actions", handle("one"));
+        if (!shows("actions")) return;
+        for (Item it : items) System.out.println("   action: " + it.label);
+        Item more = null;
+        for (Item it : items) if (it.label.toLowerCase(Locale.ROOT).startsWith("more")) more = it;
+        if (more != null) {
+            say("more", press(more, ""));
+            for (Item it : items) if (!it.kind.matches("Message|Chat")) System.out.println("   more: " + it.kind + " " + it.label);
+            Root.sh("input keyevent 4");
+            Thread.sleep(700);
+            refresh();
+        }
+        Item forward = shows("actions") && items.get(0).label.startsWith("Forward") ? items.get(0) : null;
+        if (forward != null) {
+            say("forward", press(forward, ""));
+            for (int i = 0; i < 10 && !shows("pick"); i++) { Thread.sleep(150); refresh(); }
+            say("picker", handle("move 0"));
+        }
+    }
+
+    private void say(String step, String reply) {
+        java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+        synchronized (this) { for (Item it : items) kinds.merge(it.kind, 1, Integer::sum); }
+        String[] p = reply.split("\t", -1);
+        System.out.println(step + " -> " + p[0] + (p[0].equals("T") ? " | " + p[1] : p.length > 2 ? " | " + p[2] : "") + " | page " + view + " " + kinds);
     }
 
     /** Timings and where each label came from. Prints labels only when asked to. */
@@ -248,6 +307,10 @@ public final class ScreenCursor {
         if (command.equals("check")) return box() != null ? "K" : "0\t0\tKeyboard\tclosed";
         if (command.startsWith("set ")) return put(new String(Base64.getDecoder().decode(command.substring(4)), "UTF-8"));
         if (command.equals("send")) return send();
+        if (command.equals("chats")) return chats("com.whatsapp") ? move(0) : "0\t0\tNot opened\tWhatsApp";
+        if (command.equals("find")) return find("com.whatsapp", true);
+        if (command.equals("one")) return one();
+        if (!command.equals("move 0") && !command.equals("rec")) chosen = null;
         if (command.equals("back")) {
             long before = SystemClock.uptimeMillis();
             Root.sh("input keyevent 4");
@@ -323,7 +386,7 @@ public final class ScreenCursor {
         Item it;
         synchronized (this) { it = current; }
         if (it == null) return "0\t0\t\tTurn the crown to pick something first";
-        if (it.kind.equals("Message")) return "0\t0\t\t" + it.label;
+        if (it.kind.equals("Message")) { chosen = it; return "0\t0\tChosen, 1 for actions\t" + it.label; }
         if (it.kind.equals("Record")) {
             AccessibilityNodeInfo root = front();
             return "V\t" + java.util.Base64.getEncoder().encodeToString((root == null ? "" : WhatsApp.title(root)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -341,15 +404,15 @@ public final class ScreenCursor {
                 }
             }
             if (!it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                Root.sh("input tap " + it.box.centerX() + " " + it.box.centerY());
+                tap(it);
         }
         long before = SystemClock.uptimeMillis();
         while (lastEvent < before && SystemClock.uptimeMillis() - before < 250) Thread.sleep(10);
         settle(80, 400);
         refresh();
         if (it.kind.equals("Chat")) { // straight to its newest message
-            for (int i = 0; i < 15 && !isChat(); i++) { Thread.sleep(100); refresh(); }
-            if (isChat()) return move(0);
+            for (int i = 0; i < 15 && !isChat() && !isPicked(); i++) { Thread.sleep(100); refresh(); }
+            if (isChat() || isPicked()) { synchronized (this) { if (!isChat()) { current = null; index = -1; } } return move(0); }
         }
         if (it.kind.equals("Text box") || it.kind.equals("Search")) { // its keyboard takes a moment to come up
             for (int i = 0; i < 18; i++) {
@@ -364,6 +427,82 @@ public final class ScreenCursor {
             if (at >= 0 && !items.get(at).state.isEmpty()) return "0\t0\tNow " + items.get(at).state + "\t" + it.label;
         }
         return "0\t0\tPressed\t" + it.label;
+    }
+
+    // ---- WhatsApp's own ways, for 662, 6621 and a dial of 1
+
+    private Item chosen; // the message clicked last, until the crown turns
+
+    private synchronized boolean shows(String kind) { return view.equals(kind); }
+    private synchronized boolean isPicked() { return view.equals("pick") && !items.isEmpty() && items.get(0).kind.equals("Send"); }
+    private synchronized Item first(String kind) {
+        for (Item it : items) if (it.kind.equals(kind)) return it;
+        return null;
+    }
+    private String press(Item it, String missing) throws Exception {
+        if (it == null) return "0\t0\t\t" + missing;
+        synchronized (this) { current = it; index = items.indexOf(it); }
+        return click();
+    }
+
+    /** Its list of chats from the top, wherever it was. */
+    private boolean chats(String app) throws Exception {
+        String page = Root.sh("cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " + app + " | tail -1").trim();
+        if (!page.startsWith(app + "/")) return false;
+        Root.sh("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10008000 -n '" + page + "'");
+        for (int i = 0; i < 30; i++) {
+            refresh();
+            if (shows("list") && first("Search") != null) return true;
+            Thread.sleep(150);
+        }
+        return shows("list");
+    }
+
+    /** The search box, empty. When the list has scrolled it away, the list starts again from the top. */
+    private String find(String app, boolean open) throws Exception {
+        if (open || first("Search") == null) { if (!chats(app)) return "0\t0\tNot opened\tWhatsApp"; }
+        String reply = press(first("Search"), "No search here");
+        if (reply.startsWith("T\t") && !reply.endsWith("\t")) { put(""); AccessibilityNodeInfo box = box(); if (box != null) reply = typing(box); }
+        return reply;
+    }
+
+    private String one() throws Exception {
+        AccessibilityNodeInfo box = box();
+        if (box != null) return typing(box);
+        Item message = chosen;
+        chosen = null;
+        refresh();
+        if (atHome) return "H";
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        String app = root == null ? "" : String.valueOf(root.getPackageName());
+        if (shows("actions")) { // 1 a second time: write instead
+            Root.sh("input keyevent 4");
+            for (int i = 0; i < 10 && !isChat(); i++) { Thread.sleep(100); refresh(); }
+        }
+        if (isChat()) {
+            if (message == null) return press(first("Text box"), "No message box here");
+            synchronized (this) { int at = find(items, message); message = at < 0 ? null : items.get(at); }
+            return message == null ? "0\t0\t\tThat message is not on the screen any more" : hold(message);
+        }
+        Item field = first("Text box");
+        return field == null && WhatsApp.is(app) ? find(app, false) : press(field, "No text box here");
+    }
+
+    /** Presses a message long, which brings up what can be done with it. */
+    private String hold(Item it) throws Exception {
+        long before = SystemClock.uptimeMillis();
+        if (!it.node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+            String at = it.box.centerX() + " " + it.box.centerY();
+            Root.sh("input mouse swipe " + at + " " + at + " 800");
+        }
+        while (lastEvent < before && SystemClock.uptimeMillis() - before < 400) Thread.sleep(10);
+        for (int i = 0; i < 15; i++) {
+            settle(80, 400);
+            refresh();
+            if (shows("actions")) return move(0);
+            Thread.sleep(80);
+        }
+        return "0\t0\tNo actions\t" + it.label;
     }
 
     // ---- recording
@@ -433,7 +572,7 @@ public final class ScreenCursor {
             END = {"(stop|finish|end)( recording| memo)?", "(done|save)", "stop.*"};
 
     private void press(Item it) throws Exception {
-        if (!it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) Root.sh("input tap " + it.box.centerX() + " " + it.box.centerY());
+        if (!it.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) tap(it);
     }
 
     private String pause(boolean pause) throws Exception {
@@ -471,12 +610,15 @@ public final class ScreenCursor {
 
     private synchronized boolean isChat() { return view.equals("chat"); }
 
+    /** As a mouse: a finger on a phone in a pocket brings up Samsung's accidental touch screen, which then covers everything. */
+    private static void tap(Item it) throws Exception { Root.sh("input mouse tap " + it.box.centerX() + " " + it.box.centerY()); }
+
     /** Some boxes only take the focus when really tapped. */
     private void focusBox() throws Exception {
         refresh();
         Item box = null;
         synchronized (this) { for (Item it : items) if (it.node != null && it.node.isEditable()) box = it; }
-        if (box != null) Root.sh("input tap " + box.box.centerX() + " " + box.box.centerY());
+        if (box != null) tap(box);
     }
 
     private boolean keyboardOpen() {
@@ -608,7 +750,14 @@ public final class ScreenCursor {
         atHome = root != null && home.contentEquals(root.getPackageName() == null ? "" : root.getPackageName());
         if (root != null) {
             id = root.getWindowId();
-            if (WhatsApp.is(String.valueOf(root.getPackageName())) && WhatsApp.read(root, out, shape)) return id;
+            if (WhatsApp.is(String.valueOf(root.getPackageName()))) {
+                // The emoji that come up with a pressed message are a window of their own, in front of the buttons.
+                if (!WhatsApp.menu(root)) for (AccessibilityWindowInfo w : ui.getWindows()) {
+                    AccessibilityNodeInfo behind = w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION ? w.getRoot(PREFETCH) : null;
+                    if (behind != null && WhatsApp.is(String.valueOf(behind.getPackageName())) && WhatsApp.actions(behind, out, shape)) return id;
+                }
+                if (WhatsApp.read(root, out, shape)) return id;
+            }
             read(root, out);
         }
         for (AccessibilityWindowInfo w : ui.getWindows()) {

@@ -51,6 +51,7 @@ final class Guide {
         LinearLayout crown = card("Crown modes", null);
         row(crown, "9", MODE, "Shortcuts on or off", "The crown runs your own actions from the Keys tab.");
         row(crown, "66", MODE, "Scroll the screen", "Pick and press anything on the phone. In an open text box, the crown types. With no app open you get your apps, most used first. Turning it off goes to the home screen.");
+        row(crown, "662", MODE, "WhatsApp", "66, starting at your chats. 6621 starts in the search.");
         row(crown, "33", MODE, "Answer notifications", "Works with the phone locked. No internet needed to type.");
         row(crown, "44", MODE, "Read a book", "Your latest books from Play Books, three lines at a time.");
         row(crown, "661", MODE, "Spotify", "Turn to pick a playlist, click plays it on your earbuds, or on the watch without them. Then turning is the volume, click pauses, 2 clicks go back to the lists. Hold exits, the music stays.");
@@ -68,10 +69,11 @@ final class Guide {
         move(moves, "Dial", "The same code again always exits");
         move(moves, "Power", "Touch and auto-rotate are off while 66, 33 or 44 is on, and a screen that was off stays black. The phone's power button ends the mode and gives everything back");
         move(moves, "Hold again", "Within 5 s of holding it off: back on, no dialling");
-        LinearLayout chats = card("WhatsApp in 66", "Only what you need is listed.");
+        LinearLayout chats = card("WhatsApp in 66 and 662", "Only what you need is listed.");
         move(chats, "Chats", "Search first, then your recent chats");
         move(chats, "Search", "Type, then hold: the matching chats");
         move(chats, "In a chat", "Newest message. Turn back for older, on for the message box and voice message");
+        move(chats, "Dial 1", "In the chats: search, however far down you are. In a chat: the message box. After a click on a message: Forward, Share, Reply and so on");
         LinearLayout life = card("Miles in 11", "Turn picks, click does what the card says, 2 clicks or hold go back.");
         move(life, "Task", "Start it, then each click checks the current step and shows the next. Turn on for a new next step, finish and stop");
         move(life, "Goals", "Click checks one or counts +1. A time goal opens its task");

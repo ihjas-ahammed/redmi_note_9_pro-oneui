@@ -12,7 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Dial 66: move through what is on the screen and press it. When a text box is open with its keyboard, the crown
- * types instead. ScreenCursor does the reading and pressing as root; this side keeps the state and the watch card.
+ * types instead. Dial 662 begins in WhatsApp and 6621 in its search; there a dial of 1 goes to the search, to the message
+ * box, or to what can be done with the message you clicked. ScreenCursor does the reading and pressing as root; this side keeps the state and the watch card.
  */
 final class ScrollMode implements WatchMode {
     private static final int SHORT = 22;
@@ -40,7 +41,7 @@ final class ScrollMode implements WatchMode {
         main.postDelayed(() -> { if (!closed && !busy() && speller == null && apps == null) ask("rec"); }, 1000);
     };
 
-    ScrollMode(Context c, String channel, boolean stay, Crown crown) {
+    ScrollMode(Context c, String channel, boolean stay, Crown crown, String go) {
         this.crown = crown;
         this.c = c;
         this.stay = stay;
@@ -51,7 +52,7 @@ final class ScrollMode implements WatchMode {
         guard = new MusicGuard(c, speaker, card, this::busy);
         awakeNow = usable();
         new Thread(() -> Typing.prepare(c), "words").start();
-        if (stay || !awakeNow) showApps(); else ask("move 0");
+        if (go != null) go(go); else if (stay || !awakeNow) showApps(); else ask("move 0");
     }
 
     private boolean usable() { return screen.usable(); }
@@ -94,6 +95,26 @@ final class ScrollMode implements WatchMode {
             } catch (Exception e) {
                 Log.w("ScrollMode", e);
                 main.post(() -> { if (!closed) card.show("Not opened", a.name, true); });
+            }
+        });
+    }
+
+    /** Dial 662 or 6621: WhatsApp's list of chats, or its search. */
+    void go(String where) {
+        if (busy()) return;
+        boolean search = where.equals("search");
+        speller = null;
+        card.show("Opening WhatsApp", search ? "Search" : "Chats", true);
+        io.execute(() -> {
+            try {
+                if (!screen.prepare()) {
+                    main.post(() -> { if (!closed) card.show("Lock screen stayed on", LockWidget.skipping(c) ? "Dial again to retry" : "Set your lock widget to OFF, then dial again", true); });
+                    return;
+                }
+                main.post(() -> { if (!closed) { apps = null; ask(search ? "find" : "chats"); } });
+            } catch (Exception e) {
+                Log.w("ScrollMode", e);
+                main.post(() -> { if (!closed) card.show("Not opened", "WhatsApp", true); });
             }
         });
     }
@@ -242,7 +263,9 @@ final class ScrollMode implements WatchMode {
 
     @Override public boolean typing() { return speller != null; }
     @Override public boolean writing() { Speller s = speller; return s != null && !s.sent; }
+    @Override public boolean one() { return !closed && speller == null && apps == null && !busy(); }
     @Override public void dial(String digits) {
+        if (speller == null) { if (!speaker.waiting()) ask("one"); return; }
         boolean send = speller.dial(digits) == Speller.Did.SEND;
         put();
         if (send && !speller.text().trim().isEmpty()) send(); else write(true);

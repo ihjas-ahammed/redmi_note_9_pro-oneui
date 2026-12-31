@@ -305,6 +305,11 @@ public final class Root {
             sh("am start-foreground-service -a " + mode + " -n dev.local.macros/.WatchKeys");
             return;
         }
+        String go = m.getProperty("cursor", ""); // dial 662 or 6621: the same mode, beginning in WhatsApp
+        if (go.matches("whatsapp|search")) {
+            sh("am start-foreground-service -a cursor -n dev.local.macros/.WatchKeys --es go " + go);
+            return;
+        }
         String photo = m.getProperty("photo"); // dial 77 and what follows it: "0" newest, "1/5" the middle of the one before
         if (photo != null) {
             sh("am start-foreground-service -n dev.local.macros/.PhotoFace --ei n " + (photo.equals("clear") ? PhotoFace.CLEAR : photo.charAt(0) - '0') + " --ei cut " + (photo.startsWith("/", 1) ? photo.charAt(2) - '0' : 0));
