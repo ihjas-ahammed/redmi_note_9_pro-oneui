@@ -20,7 +20,6 @@ final class Speller {
     final boolean dialled = keypad != null;
     private List<String> reads = List.of(); // what the latest dial can mean, as whole texts
     private int read;
-    private boolean glue; // the last thing done was deleting
     long until; // turning picks another word until then
 
     /** All letters for this start of a word, likeliest first; may hold a space. first: it is the first word of the text. */
@@ -45,9 +44,8 @@ final class Speller {
 
     /** A number dialled on the watch. SEND when it ends in #. */
     Did dial(String digits) {
-        reads = Keypad.read(text.toString(), digits, glue, keypad == null ? d -> List.of(Keypad.presses(d)) : keypad);
+        reads = Keypad.read(text.toString(), digits, keypad == null ? d -> List.of(Keypad.presses(d)) : keypad);
         read = 0;
-        glue = digits.replace("#", "").endsWith("*");
         until = now() + PICK;
         undo = before = null;
         set(reads.get(0));
@@ -68,13 +66,12 @@ final class Speller {
         offer();
     }
 
-    void clear() { reads = List.of(); glue = false; text.setLength(0); typed = false; sent = true; before = null; offer(); }
+    void clear() { reads = List.of(); text.setLength(0); typed = false; sent = true; before = null; offer(); }
 
     /** A quick double click: takes back what its first click added, then the letter before it. False if there was none. */
     boolean back() {
         undo = text.toString();
         reads = List.of();
-        glue = true;
         boolean deleted = before != null && DELETE.equals(picked);
         if (before != null && !deleted) { text.setLength(0); text.append(before); }
         boolean any = text.length() > 0 || (deleted && !before.isEmpty());

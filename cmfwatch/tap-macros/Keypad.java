@@ -50,9 +50,9 @@ final class Keypad {
 
     /**
      * Every text this dial can mean after what is there already, best first. The last one is the number itself.
-     * glue: the last thing done was deleting, so a word goes on without a space.
+     * Only a 0 makes a space (the user's rule), so one word can be dialled in parts.
      */
-    static List<String> read(String before, String dial, boolean glue, Function<String, List<String>> words) {
+    static List<String> read(String before, String dial, Function<String, List<String>> words) {
         String d = dial.replace("#", "");
         List<String> all = new ArrayList<>(List.of(before));
         for (int i = 0; i < d.length(); ) {
@@ -64,26 +64,25 @@ final class Keypad {
             String text = all.get(0);
             all = new ArrayList<>();
             if (c == '0') all.add(text + " ".repeat(n));
-            else if (c == '*') { all.add(text.substring(0, Math.max(0, text.length() - n))); glue = true; }
+            else if (c == '*') all.add(text.substring(0, Math.max(0, text.length() - n)));
             else if (c == '1') for (int k = 0; k < SYMBOLS.length(); k++) all.add(text + SYMBOLS.charAt((n - 1 + k) % SYMBOLS.length()));
             else {
-                String start = gap(text, glue);
-                for (String w : words.apply(d.substring(i, end))) if (all.size() < MOST) all.add(start + shape(start, w));
+                for (String w : words.apply(d.substring(i, end))) if (all.size() < MOST) all.add(text + shape(text, w));
             }
-            if (c != '*') glue = false;
             i = end;
         }
         if (d.matches("[0-9]+") && !d.matches("0+")) { // 0 before a number keeps it from being an emergency number: 0100
-            boolean marked = d.matches("0[1-9]*[01].*");
-            String number = gap(before, glue) + (d.length() > 1 && d.charAt(0) == '0' ? d.substring(1) : d);
+            boolean marked = d.startsWith("01"), zero = d.length() > 1 && d.charAt(0) == '0';
+            String number = zero ? gap(before) + d.substring(1) : before + d;
             all.remove(number);
             all.add(marked ? 0 : all.size(), number);
         }
         return all;
     }
 
-    private static String gap(String text, boolean glue) {
-        return glue || text.isEmpty() || Character.isWhitespace(text.charAt(text.length() - 1)) ? text : text + " ";
+    /** That 0 is also the space, unless there is one or nothing stands before it. */
+    private static String gap(String text) {
+        return text.isEmpty() || Character.isWhitespace(text.charAt(text.length() - 1)) ? text : text + " ";
     }
 
     /** Capital at the start of a sentence, as a phone keyboard does, and for I. */

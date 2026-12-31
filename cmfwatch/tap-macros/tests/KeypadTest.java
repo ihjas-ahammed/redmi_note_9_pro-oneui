@@ -24,22 +24,23 @@ public class KeypadTest {
         is(s.title("To Ann"), "To Ann"); is(s.help("To Ann", "hold sends"), "_"); is(s.typed, false);
         is(s.click(), Speller.Did.NOTHING); is(s.text(), ""); is(s.turn(1), false);
         is(s.dial(hello), Speller.Did.TYPED); is(s.text(), "Hello"); is(s.typed, true); is(s.help("x", "y"), "Hello_");
-        s.dial(good); is(s.text(), "Hello good"); is(s.help("x", "y"), "Hello good_");
-        s.dial("66666"); is(s.text(), "Hello good no"); is(s.turn(1), true); is(s.text(), "Hello good on");
+        s.dial("0" + good); is(s.text(), "Hello good"); is(s.help("x", "y"), "Hello good_");
+        s.dial("066666"); is(s.text(), "Hello good no"); is(s.turn(1), true); is(s.text(), "Hello good on");
         s.turn(-1); s.turn(-1); is(s.text(), "Hello good 66666"); s.turn(1); is(s.text(), "Hello good no");
         s.click(); is(s.turn(1), false); is(s.text(), "Hello good no"); // on the way to the dial pad
         s.dial("***"); is(s.text(), "Hello good"); is(s.sent, false);
-        s.dial("1"); is(s.text(), "Hello good."); s.dial("444"); is(s.text(), "Hello good. I");
+        s.dial("1"); is(s.text(), "Hello good."); s.dial("0444"); is(s.text(), "Hello good. I");
         s.dial("**"); is(s.text(), "Hello good."); s.dial("0"); s.dial(keys("yes") + "0"); is(s.text(), "Hello good. Yes ");
         is(s.dial("#"), Speller.Did.SEND);
         s.clear(); is(s.text(), ""); is(s.sent, true); s.dial("#"); is(s.sent, true); is(s.dial("66655#"), Speller.Did.SEND); is(s.text(), "Ok"); is(s.sent, false);
-        s.clear(); s.dial(hello); s.dial("*"); is(s.text(), "Hell"); s.dial("666"); is(s.text(), "Hello"); s.dial("22"); is(s.text(), "Hello b");
-        s.clear(); s.dial("0100"); is(s.text(), "100"); s.dial("111"); is(s.text(), "100?"); s.turn(1); is(s.text(), "100!");
-        s.clear(); s.dial(good + "0" + hello); is(s.text(), "Good hello"); s.dial(good + "0"); is(s.text(), "Good hello good ");
-        s.dial("0" + good); is(s.text().trim().endsWith("good"), true);
+        s.clear(); s.dial(hello); s.dial("*"); is(s.text(), "Hell"); s.dial("666"); is(s.text(), "Hello"); s.dial("22"); is(s.text(), "Hellob"); s.dial("0"); s.dial("22"); is(s.text(), "Hellob b");
+        s.clear(); s.dial("0100"); is(s.text(), "100"); s.dial("0108"); is(s.text(), "100 108"); s.dial("****"); s.dial("111"); is(s.text(), "100?"); s.turn(1); is(s.text(), "100!");
+        s.clear(); s.dial(good + "0" + hello); is(s.text(), "Good hello"); s.dial("0" + good + "0"); is(s.text(), "Good hello good ");
+        s.clear(); s.dial(hello); s.dial("0" + keys("he") + "0444"); is(s.text(), "Hello he I"); // not a number
+        s.dial("0500"); s.turn(-1); is(s.text(), "Hello he I 500");
         s.clear(); s.dial("***"); is(s.text(), ""); is(s.back(), false);
         s.dial(hello); is(s.back(), true); is(s.text(), "Hell"); s.restore(); is(s.text(), "Hello");
-        s = new Speller(w::order, "See you", "leave"); s.dial("8"); is(s.text(), "See you t");
+        s = new Speller(w::order, "See you", "leave"); s.dial("8"); is(s.text(), "See yout");
         s.until = 0; is(s.turn(1), false);
         s = new Speller(w::order, "x".repeat(80), "leave"); is(s.help("x", "y"), "…" + "x".repeat(50) + "_");
 

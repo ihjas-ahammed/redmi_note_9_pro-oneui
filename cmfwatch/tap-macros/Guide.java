@@ -94,7 +94,7 @@ final class Guide {
         LinearLayout dial = card("Dial keyboard", "New, being tried. With a text box open in 66, 33, 44 or 11 the watch shows the keypad face. Open its dial pad, enter a word as on an old phone and press call. Nothing is called. Your own face comes back when the text is sent. Switch it off in the Keys tab.");
         move(dial, "2 – 9", "Letters: 2 a, 22 b, 222 c. Hello is 44 33 555 555 666");
         move(dial, "Turn", "Right after a word: another word with the same presses, such as on for no. One turn back is the number itself");
-        move(dial, "0", "Space. Between two dials a space comes by itself");
+        move(dial, "0", "Space, and the only thing that makes one: 0 before the next word. Without it the letters join, so a word can be dialled in parts");
         move(dial, "1", "Full stop. 11 comma, 111 ?, 1111 !, 11111 '");
         move(dial, "*", "Deletes one letter, ** two");
         move(dial, "#", "Sends. Also right after a word: 66655#");
