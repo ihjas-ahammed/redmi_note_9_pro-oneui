@@ -72,7 +72,9 @@ final class Fast {
         if (c == null) return;
         new Thread(() -> {
             try {
-                String out = AdbShell.run("cd " + DIR + " && grep -H -E '^(number|" + NEEDS_CALL + ")=' *.meta; echo done", 8000);
+                String out = AdbShell.run("cd " + DIR + " && grep -H -E '^(number|" + NEEDS_CALL + ")=' *.meta; stat -c 'uid %u' /data/data/dev.local.macros; echo done", 8000);
+                java.util.regex.Matcher uid = java.util.regex.Pattern.compile("(?m)^uid ([0-9]{5,9})\\s*$").matcher(out);
+                if (uid.find()) store(c).edit().putInt("macros", Integer.parseInt(uid.group(1))).apply();
                 if (out.endsWith("done")) store(c).edit().putString("plain", String.join(",", plain(out)))
                         .putString("all", out.replaceAll("(?m)^.*[.]meta:number=([0-9]+)\\s*$", "$1,").replaceAll("(?m)^[^,]*$|\\s", "")).apply();
             } catch (Exception e) { Log.w(TAG, "codes: " + e); }
@@ -150,8 +152,8 @@ final class Fast {
     /** Asked by the patched Bluetooth app (phone-fixes/dial-gate) before a watch dial becomes a call. */
     static Bundle gate(Context c, String method, String code, Bundle more) {
         if (c != null && "keypad".equals(method) && more != null) {
-            String[] who = c.getPackageManager().getPackagesForUid(Binder.getCallingUid());
-            if (who == null || !java.util.Arrays.asList(who).contains("dev.local.macros")) return null;
+            // Its uid was read as root. Asking Android fails: Tap Macros is hidden from this app.
+            if (Binder.getCallingUid() != store(c).getInt("macros", -1)) { refresh(c); return null; }
             keypad = more.getBinder("to");
             Bundle b = new Bundle();
             b.putBinder("me", me);
