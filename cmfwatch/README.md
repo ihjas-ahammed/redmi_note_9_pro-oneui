@@ -54,7 +54,7 @@ was pushed and is awaiting a result.
 | `33` | Crown mode: answer notifications, also with the phone locked |
 | `44` | Crown mode: read a book from Play Books on the watch |
 | `662` | WhatsApp with the crown. `6621` starts in its search. There `1` is search, the message box, or what can be done with the message you clicked |
-| `663` | Claude with the crown (being built: it opens your sessions) |
+| `663` | Your Claude sessions: read the latest output, see if one is running, write, attach files. `1` is the message box, and `/sdcard` in the file picker |
 | `661` | Spotify: pick a playlist with the crown, then volume and pause |
 | `11` | Miles: running task, routine, projects, goals and money with the crown |
 | `77`, `771` to `779` | The newest gallery picture as watchface, or the 1st to 9th newest |

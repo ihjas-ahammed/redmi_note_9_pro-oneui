@@ -13,7 +13,7 @@ import java.util.Locale;
  */
 final class Claude {
     static final String APP = "com.anthropic.claude";
-    static final String OUTPUT = "Latest output", WRITE = "Write a message", ATTACH = "Attach files", CARD = "SD card";
+    static final String OUTPUT = "Latest output", WRITE = "Write a message", ATTACH = "Attach files", CARD = "Go to sdcard";
 
     static boolean is(String pkg) { return pkg.equals(APP); }
     static boolean isPicker(String pkg) { return pkg.endsWith(".documentsui"); }
@@ -145,11 +145,12 @@ final class Claude {
     /** What stands in the conversation on this page, in order: P words of Claude, U a message of yours, T something it did. */
     static List<String[]> talk(List<Bit> all) {
         List<String[]> out = new ArrayList<>();
-        Bit back = named(all, "go back"), add = named(all, "add files.*");
-        int top = back == null ? 0 : back.box.bottom, end = Integer.MAX_VALUE;
+        int end = Integer.MAX_VALUE, last = 0;
         for (Bit b : all) if (b.edit) end = b.box.top;
         for (Bit b : all) {
             if (b.text.isEmpty() || b.box.top >= end || header(all, b)) continue;
+            if (b.box.bottom <= last) continue; // higher up again: something that floats over the conversation
+            last = b.box.top;
             Bit in = b.inside < 0 ? null : all.get(b.inside);
             // Yours stand in a bubble that leaves the left side free. What it did can be opened over the full width.
             String kind = in == null ? "P" : in.node.isLongClickable() && in.box.left > 100 ? "U" : "T";
@@ -194,6 +195,17 @@ final class Claude {
 
     // ---- Android's file picker
 
+    /** The title of a real SD card in the list of Android's storage, else of the phone's own. */
+    static String storage(String rows) {
+        String own = "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^Row: \\d+ root_id=(.*?), title=(.*)$").matcher(rows);
+        while (m.find()) {
+            if (m.group(1).matches("[0-9A-F]{4}-[0-9A-F]{4}")) return m.group(2).trim();
+            if (m.group(1).equals("primary")) own = m.group(2).trim();
+        }
+        return own;
+    }
+
     private static String id(AccessibilityNodeInfo n) {
         String s = n.getViewIdResourceName();
         return s == null ? "" : s.substring(s.indexOf('/') + 1);
@@ -220,7 +232,7 @@ final class Claude {
         }
     }
 
-    /** Files and folders only, then the way to the SD card. False when there are none, such as with its side menu open. */
+    /** Files and folders only, then the way to /sdcard. False when there are none, such as with its side menu open. */
     static boolean pick(AccessibilityNodeInfo root, List<ScreenCursor.Item> out, ScreenCursor.Shape shape) {
         AccessibilityNodeInfo menu = places(root);
         if (menu == null) return false;

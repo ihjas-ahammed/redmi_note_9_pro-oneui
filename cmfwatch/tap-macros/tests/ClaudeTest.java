@@ -28,6 +28,8 @@ public class ClaudeTest {
         is(flat(Claude.join(talk("P x", "P y"), low)), "Px|Py|Pb|Pc|Pd|"); // nothing in common
         is(flat(Claude.join(low, low)), "Pb|Pc|Pd|"); is(flat(Claude.join(low, new ArrayList<>())), "Pb|Pc|Pd|");
         is(flat(Claude.join(talk("P b", "P z", "P a", "P b"), low)), "Pb|Pz|Pa|Pb|Pc|Pd|"); // the same line twice
+        String rows = "Row: 0 root_id=primary, title=Nothing\nRow: 1 root_id=home, title=Documents";
+        is(Claude.storage(rows), "Nothing"); is(Claude.storage(rows + "\nRow: 2 root_id=1A2B-3C4D, title=SanDisk, 32"), "SanDisk, 32"); is(Claude.storage("No result found."), "");
         System.out.println("Claude tests passed");
     }
 }

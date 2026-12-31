@@ -52,6 +52,7 @@ final class Guide {
         row(crown, "9", MODE, "Shortcuts on or off", "The crown runs your own actions from the Keys tab.");
         row(crown, "66", MODE, "Scroll the screen", "Pick and press anything on the phone. In an open text box, the crown types. With no app open you get your apps, most used first. Turning it off goes to the home screen.");
         row(crown, "662", MODE, "WhatsApp", "66, starting at your chats. 6621 starts in the search.");
+        row(crown, "663", MODE, "Claude", "Pick a session. Then read its latest output, see if it is running, write, or attach a file. Dial 1 to write; in the file list, 1 goes to sdcard.");
         row(crown, "33", MODE, "Answer notifications", "Works with the phone locked. No internet needed to type.");
         row(crown, "44", MODE, "Read a book", "Your latest books from Play Books, three lines at a time.");
         row(crown, "661", MODE, "Spotify", "Turn to pick a playlist, click plays it on your earbuds, or on the watch without them. Then turning is the volume, click pauses, 2 clicks go back to the lists. Hold exits, the music stays.");

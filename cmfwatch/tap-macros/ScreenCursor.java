@@ -119,6 +119,8 @@ public final class ScreenCursor {
             }
             else if (args.length > 0 && args[0].equals("test")) c.test(args.length > 1);
             else { if (args.length > 1) c.home = args[1]; c.serve(Integer.parseInt(args[0])); }
+        } catch (Exception e) {
+            e.printStackTrace(); // the exit below would swallow it
         } finally {
             try { UiAutomation.class.getMethod("disconnect").invoke(c.ui); } catch (Exception ignored) {}
             System.exit(0);
@@ -220,13 +222,37 @@ public final class ScreenCursor {
         t = SystemClock.uptimeMillis();
         String out = press(first("Read"), "");
         System.out.println("output: " + out.substring(0, 1) + ", " + (out.startsWith("P") ? new String(Base64.getDecoder().decode(out.substring(2)), "UTF-8").length() + " letters" : out) + ", " + (SystemClock.uptimeMillis() - t) + " ms");
-        say("1", handle("one"));
+        List<String[]> talk = new ArrayList<>();
+        for (int i = 0; i < 6; i++) { // do pages read upwards join up?
+            List<String[]> now = Claude.talk(Claude.bits(front())), all = Claude.join(now, talk);
+            System.out.println("   up " + i + ": " + now.size() + " pieces, shared with below " + (now.size() + talk.size() - all.size()) + ", all " + all.size());
+            talk = all;
+            if (!scroll(false)) break;
+            Thread.sleep(80);
+            settle(80, 500);
+        }
+        for (int i = 0; i < 10 && scroll(true); i++) Thread.sleep(60);
+        refresh();
+        String box = handle("one");
+        say("1", box);
+        if (box.startsWith("T") && box.endsWith("\t")) { // empty: one word in and out again
+            put("test");
+            Thread.sleep(700);
+            Item send = sendButton(box());
+            System.out.println("   typed " + (typing(box()).endsWith("\t" + Base64.getEncoder().encodeToString("test".getBytes()))) + ", send button: " + (send == null ? "none" : send.label));
+            if (send == null) for (Item it : buttons()) System.out.println("      " + it.label.substring(0, Math.min(25, it.label.length())) + " " + it.box.toShortString());
+            put("");
+            System.out.println("   cleared " + typing(box()).endsWith("\t"));
+        }
         say("hide", handle("hide"));
         t = SystemClock.uptimeMillis();
         say("attach", press(first("Attach"), "no attach"));
         System.out.println("   took " + (SystemClock.uptimeMillis() - t) + " ms, in " + (front() == null ? "" : front().getPackageName()));
         if (!shows("files")) { for (Item it : items) System.out.println("   " + it.kind + " | " + it.label); return; }
-        say("1 for the SD card", handle("one"));
+        say("1 for sdcard", handle("one"));
+        Item folder = null;
+        for (Item it : items) if (it.label.equals("Download")) folder = it;
+        if (folder != null) say("a folder", press(folder, ""));
         for (int i = 0; i < 6 && !shows("session"); i++) handle("back");
         say("left", "");
     }
@@ -629,6 +655,7 @@ public final class ScreenCursor {
             Thread.sleep(200);
             settle(150, 700);
             AccessibilityNodeInfo root = front();
+            if (root != null && Claude.isPicker(String.valueOf(root.getPackageName()))) { Root.sh("input keyevent 4"); continue; } // left open by the last attaching
             if (root == null || !Claude.is(String.valueOf(root.getPackageName()))) continue;
             List<Claude.Bit> all = Claude.bits(root);
             if (Claude.isList(all)) { again(); return shows("sessions"); }
@@ -685,13 +712,12 @@ public final class ScreenCursor {
         return move(0); // or whatever is there, to pick from by hand
     }
 
-    /** In the file picker: over to the SD card. */
+    /** In the file picker: over to /sdcard, the phone's own storage, or to a real card if one is in. */
     private String card() throws Exception {
         AccessibilityNodeInfo root = front(), menu = root == null ? null : Claude.places(root);
         if (menu == null) return "0\t0\t\tNo list of places here";
-        List<String> names = new ArrayList<>(List.of("sd card"));
-        for (android.os.storage.StorageVolume v : ReplayPower.context().getSystemService(android.os.storage.StorageManager.class).getStorageVolumes())
-            if (v.isRemovable()) names.add(String.valueOf(v.getDescription(ReplayPower.context())).toLowerCase(Locale.ROOT));
+        // The picker shows the phone's own storage under the phone's name.
+        String name = Claude.storage(Root.sh("content query --uri content://com.android.externalstorage.documents/root --projection root_id:title"));
         if (!menu.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "0\t0\t\tThe list of places did not open";
         for (int i = 0; i < 12; i++) {
             Thread.sleep(150);
@@ -699,7 +725,7 @@ public final class ScreenCursor {
             if (root == null) continue;
             List<Claude.Bit> all = Claude.bits(root);
             for (Claude.Bit b : all) {
-                if (b.text.isEmpty() || !names.contains(b.text.toLowerCase(Locale.ROOT)) || b.heading) continue;
+                if (!b.text.equals(name) || b.heading) continue;
                 AccessibilityNodeInfo row = b.node;
                 while (row != null && !row.isClickable()) row = row.getParent();
                 if (row != null && row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return opened();
@@ -710,7 +736,7 @@ public final class ScreenCursor {
             }
         }
         Root.sh("input keyevent 4");
-        return "0\t0\tNo SD card\tNot in the phone's list of places";
+        return "0\t0\tNo storage\tNot in the phone's list of places";
     }
     private String opened() throws Exception {
         Thread.sleep(300);
@@ -937,6 +963,16 @@ public final class ScreenCursor {
             refresh();
             return "E";
         }
+        Item best = sendButton(n);
+        if (best != null && best.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "0\t0\tSent\tHold again to exit";
+        if (!Claude.is(String.valueOf(n.getPackageName())) // there it is only a new line
+                && n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER)
+                && n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()))
+            return "0\t0\tEntered\tHold again to exit";
+        return "0\t0\tNo send button\tYour text is in the box. Hold again to exit";
+    }
+
+    private Item sendButton(AccessibilityNodeInfo n) {
         // Read everything: a tidied list may leave the Send button out.
         List<Item> all = new ArrayList<>();
         ui.clearCache();
@@ -950,12 +986,7 @@ public final class ScreenCursor {
             long d = Math.abs(it.box.centerY() - at.centerY()) + Math.abs(it.box.centerX() - at.centerX()) / 4;
             if (d < nearest) { nearest = d; best = it; }
         }
-        if (best != null && best.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "0\t0\tSent\tHold again to exit";
-        if (!Claude.is(String.valueOf(n.getPackageName())) // there it is only a new line
-                && n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER)
-                && n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()))
-            return "0\t0\tEntered\tHold again to exit";
-        return "0\t0\tNo send button\tYour text is in the box. Hold again to exit";
+        return best;
     }
 
     static boolean isSend(String label, String id) {

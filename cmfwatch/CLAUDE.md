@@ -229,9 +229,17 @@ He dialled 663 while it was only announced, and it rang as a real call.
 - Checked on 31 Dec with 29 numbers, 70 to 240 ms each (the Bluetooth app waits 900).
 - Check at least: every new code true; an unused short number true; 100, 101, 102, 108, 112 false; a 10-digit number false; 1, 8 and 35 false (they need their call).
 
-## Claude: 663 (Tap Macros 8.2, being built)
+## Claude: 663 (Tap Macros 8.3, 31 Dec 2026)
 
-Now it opens the Claude app's Code page in the crown mode (`cursor=claude`). Asked for: pick a session, then its latest output, whether it runs, write and send, attach files (the picker at Recents, 1 for the SD card). The app is Compose and has no element ids, so go by its descriptions: `Add files and more`, `Stop responding` (only while it runs), `Go back`, `Queue a message` in the text box. `ScreenCursor tree 40` (root) prints the page in front without touching it.
+`cursor=claude`; `Claude.java` tidies the app's pages for the crown, `ScreenCursor` does the steps, `ScrollMode` the cards. Asked for by the user: sessions first, then latest output, whether it runs, write and send, attach files.
+
+- **Sessions:** from wherever the app was left, by its own Code tab and Go back. `https://claude.ai/code` opens "New session", so it is not used. A row's description holds the state ("Working, 2 minutes ago").
+- **In a session:** Latest output, state, Write a message, Attach files. The app is Compose with no element ids, so everything goes by descriptions: `Add files and more`, `Stop responding` (only while it runs), `Go back`, `Search sessions`, `Send`. After an app update look at these first.
+- **Latest output** is Claude's newest words without a break: up to the last thing it did or your last message, scrolling up as far as needed (`Claude.talk`, `join`, `latest`). While it works that is its latest remark, afterwards the answer. Floating pills come last in the tree and must be left out, or pages read upwards do not join (checked over 6 pages). Read three lines a card with `Pages`; hold or a double click goes back.
+- **Attach** opens Android's picker at Recents. `1` or "Go to sdcard" goes to `/sdcard`, which the picker lists under the phone's name (Nothing); a real card wins if one is in (none is on 31 Dec). Press its rows with the accessibility click: a mouse click only marks them.
+- **`1`:** sessions: search; session: message box; picker: sdcard.
+- **Test (root):** `ScreenCursor claudetest "SESSION NAME"` goes through all of it, types one word and clears it, sends and attaches nothing, prints lengths only. `ScreenCursor tree 40` prints the page in front without touching it.
+- **Not tried yet:** a file really chosen, a message really sent, the user on the watch.
 
 ## WhatsApp: 662, 6621 and 1 (Tap Macros 8.0, Call Toggles 3.0, 31 Dec 2026)
 
