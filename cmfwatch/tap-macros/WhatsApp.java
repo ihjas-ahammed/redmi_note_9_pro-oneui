@@ -184,6 +184,14 @@ final class WhatsApp {
         if (f.field != null || f.picker) { back(out); shape.tail = 1; }
     }
 
+    /** The first tab at the bottom, or null on a page without tabs. */
+    static AccessibilityNodeInfo chatsTab(AccessibilityNodeInfo root) {
+        AccessibilityNodeInfo left = null;
+        for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(root.getPackageName() + ":id/navigation_bar_item_icon_container"))
+            if (n.isVisibleToUser() && (left == null || ScreenCursor.boxOf(n).left < ScreenCursor.boxOf(left).left)) left = n;
+        return left == null ? null : press(left);
+    }
+
     private static AccessibilityNodeInfo bar(AccessibilityNodeInfo n, int depth) {
         if (depth > 40 || !n.isVisibleToUser()) return null;
         if (id(n).equals("action_mode_bar")) return n;

@@ -219,6 +219,17 @@ User guide: the **Codes** tab in Tap Macros (`Guide.java`). Keep it short and in
 - **Call Toggles is built from smali** (`hotspot-bridge/app/build.sh`), because the 1.7 on the phone was newer than the Java here. `Fast.java` is compiled in; change the other classes in both places.
 - **[dial-gate](phone-fixes/dial-gate/) is active** since the reboot of 27 Dec: a shortcut code never becomes a call ("Shortcut without a call" under the log tag `CmfDial`). Call Toggles keeps its own list of such codes and only the Bluetooth app may ask it. A code that is not on the list yet goes out as a real call once, about 2 s, which the user heard as a music stutter. So `Floater.writeMeta` runs `Root codes` after every changed code. When writing `.meta` files by hand over adb, run it too.
 
+## WhatsApp: 662, 6621 and 1 (Tap Macros 8.0, Call Toggles 3.0, 31 Dec 2026)
+
+Asked for by the user, because the search and the message box can be many turns away.
+
+- `662` starts 66 in WhatsApp's chats, `6621` in its search (`cursor=whatsapp|search` in the `.meta`, `ScrollMode.go`). Another 662 exits, another 6621 searches again.
+- **Dialling `1`** (`ScreenCursor.one`): in the chats the search; in a chat the message box; right after a click on a message its long-press actions, Forward and Share first; 1 again there: write instead. In other apps the first text box. With a text box open 1 is still a full stop.
+- **Route of the 1:** `KeypadLink` writes state 3 while `WatchMode.one()` is true, and only then does `Fast.word` keep 1 from being Music.
+- **Taps are `input mouse tap`:** a finger tap injected while the phone is covered (pocket, face down) brings up Samsung's accidental touch screen (`UnintentionalLcdOn`), which takes the focus and stays. Checked on the phone: finger yes, mouse no.
+- **Back to the top:** the Chats tab pressed again. A fresh start of WhatsApp goes on loading for a moment and closes a search opened too early.
+- Test (root): `app_process /system/bin dev.local.macros.ScreenCursor onetest "Meta AI"` with `CLASSPATH` set to the app. It takes the screen for 40 s, opens only that chat (no read receipts for people) and never sends.
+
 ## Dial keyboard (Tap Macros 7.9, Call Toggles 2.9, 31 Dec 2026, experimental, on by default)
 
 The user finds letters by crown slow and asked to type with the watch's dial pad, "same design as mobile keypad: 2 a, 22 b, 222 c" (not one press per letter, tried in 7.8 and rejected). A word is dialled as a call: 0 space, * delete, # send, 1 symbols; the crown stays for moving around. **Typing from the watch reached a text box on 31 Dec (7.8). 7.9 is installed, its use on the watch is not confirmed yet.**

@@ -452,16 +452,35 @@ public final class ScreenCursor {
         Root.sh("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10008000 -n '" + page + "'");
         for (int i = 0; i < 30; i++) {
             refresh();
-            if (shows("list") && first("Search") != null) return true;
+            if (shows("list") && first("Search") != null) {
+                settle(300, 1500); // it goes on loading, and would close a search opened too early
+                refresh();
+                if (shows("list")) return true;
+            }
             Thread.sleep(150);
         }
         return shows("list");
     }
 
-    /** The search box, empty. When the list has scrolled it away, the list starts again from the top. */
+    /** Back to the top of the open list, the way a second press on the Chats tab does it. */
+    private boolean top() throws Exception {
+        for (int press = 0; press < 2; press++) { // from another tab the first press only opens the chats
+            AccessibilityNodeInfo root = front(), tab = root == null ? null : WhatsApp.chatsTab(root);
+            if (tab == null || !tab.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false;
+            for (int i = 0; i < 6; i++) {
+                Thread.sleep(150);
+                refresh();
+                if (shows("list") && first("Search") != null) { settle(120, 800); refresh(); return first("Search") != null; }
+            }
+        }
+        return false;
+    }
+
+    /** The search box, empty. When the list has scrolled it away, that goes back to the top first. */
     private String find(String app, boolean open) throws Exception {
-        if (open || first("Search") == null) { if (!chats(app)) return "0\t0\tNot opened\tWhatsApp"; }
+        if ((open || first("Search") == null && !top()) && !chats(app)) return "0\t0\tNot opened\tWhatsApp";
         String reply = press(first("Search"), "No search here");
+        if (!reply.startsWith("T\t")) { refresh(); if (first("Search") != null) reply = press(first("Search"), ""); }
         if (reply.startsWith("T\t") && !reply.endsWith("\t")) { put(""); AccessibilityNodeInfo box = box(); if (box != null) reply = typing(box); }
         return reply;
     }
