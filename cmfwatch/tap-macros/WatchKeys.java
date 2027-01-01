@@ -31,7 +31,7 @@ public final class WatchKeys extends Service {
     private long lastAction, deadline;
     private final Crown crown = new Crown();
     private String opened; // 662, 6621 or 663: "whatsapp", "search" or "claude", else null
-    private volatile WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 661 (Spotify) or 11 (Miles); shortcuts are paused while one is on
+    private volatile WatchMode mode; // dial 66 (scroll), 33 (reply), 44 (books) or 661 (Spotify), 11 (Miles) or 664 (water); shortcuts are paused while one is on
     private String modeName;
     private boolean testApps;
     private boolean modeOnly; // shortcuts were off when the mode started
@@ -39,6 +39,11 @@ public final class WatchKeys extends Service {
     private final Runnable lingerEnd = this::lingerEnd;
 
     @Override public IBinder onBind(Intent i) { return null; }
+
+    /** Nothing is on that a reminder would disturb. The shortcuts of 9 go on after it. */
+    static boolean free() { return active == null || active.run && !active.closed && active.mode == null && active.lingering == null; }
+    /** A reminder comes and goes without buzzing the phone or telling about the shortcuts. */
+    private boolean quiet() { return "water".equals(modeName); }
 
     private void update(String text) {
         status = text;
@@ -103,6 +108,7 @@ public final class WatchKeys extends Service {
                 if (mode != null) mode.close(false);
                 opened = i.getStringExtra("go");
                 startMode(i.getAction());
+                if (ready && !announced && !quiet()) { announced = true; buzz(true); }
             }
             return START_NOT_STICKY;
         }
@@ -120,7 +126,7 @@ public final class WatchKeys extends Service {
             finish("Allow Watch keys notifications to use Stop");
             return START_NOT_STICKY;
         }
-        if (run) getSystemService(NotificationManager.class).cancel(48);
+        if (run && !"water".equals(i.getAction())) getSystemService(NotificationManager.class).cancel(48);
         startForeground(47, notice());
         if (special) { modeOnly = true; opened = i.getStringExtra("go"); startMode(i.getAction()); }
         deadline = run ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + 120000L;
@@ -203,7 +209,7 @@ public final class WatchKeys extends Service {
         closed = true;
         if (mode != null) { mode.close(false); mode = null; KeypadLink.stop(); }
         if (announced) { buzz(false); ping(false); }
-        if (run) offNotice();
+        if (run && !(modeOnly && quiet())) offNotice();
         main.removeCallbacksAndMessages(null);
         if (active == this) {
             active = null;
@@ -225,7 +231,8 @@ public final class WatchKeys extends Service {
         if (run) {
             main.removeCallbacks(renew);
             main.postDelayed(renew, 14 * 60000L);
-            if (!announced) { announced = true; buzz(true); if (mode == null) ping(true); }
+            if (mode != null) mode.ready();
+            if (!announced && !(mode != null && quiet())) { announced = true; buzz(true); if (mode == null) ping(true); }
         }
         update(run ? "Listening · mappings on" : "Listening · test only");
     }
@@ -267,8 +274,10 @@ public final class WatchKeys extends Service {
         else if (name.equals("books")) mode = new BooksMode(this, CHANNEL, crown, () -> { if (mode instanceof BooksMode) endMode(false); });
         else if (name.equals("spotify")) mode = new SpotifyMode(this, CHANNEL, crown);
         else if (name.equals("miles")) mode = new MilesMode(this, CHANNEL, crown, () -> { if (mode instanceof MilesMode) endMode(false); });
+        else if (name.equals("water")) mode = new WaterMode(this, CHANNEL, "due".equals(opened), () -> { if (mode instanceof WaterMode) endMode(false); });
         else if (name.equals("letter")) mode = new LetterMode(this, () -> { if (mode instanceof LetterMode) endMode(false); });
         else mode = new ScrollMode(this, CHANNEL, testApps, crown, opened);
+        if (ready) mode.ready();
     }
 
     /** Leaves the mode and puts the watch shortcuts back as they were. */
@@ -282,7 +291,7 @@ public final class WatchKeys extends Service {
 
     private void modeOver() {
         if (modeOnly) { announced = false; run = false; finish("Watch mode off"); }
-        else buzz(true);
+        else if (!quiet()) buzz(true);
     }
 
     // For five seconds after holding something off, holding again brings it back without dialling.

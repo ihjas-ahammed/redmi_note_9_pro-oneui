@@ -17,7 +17,7 @@ thermal-engine is not lifted while it is on. `/data/cool-mode/state` exists whil
 **Not proven:** 1 Jan 2027, 21 fault taps around 15:12 when the user reported the fault, but also 30 around 15:45, when they said that it was fine.
 `/data/cool-mode/log` (time, event, fault taps, battery in 0.1 °C; no positions) is for finding better limits: compare it with what the user reports.
 
-First time on its own: 1 Jan 2027, 18:21 to 18:25, 14 fault taps, battery only 37.1 °C. The user has not said yet whether the shadow showed then.
+First time on its own: 1 Jan 2027, 18:21 to 18:25, 14 fault taps, battery only 37.1 °C. The user says that no phone was around then: the fault taps came without anybody touching it, and whether the shadow showed is not known.
 
 - Test without a phone: `bash test.sh`.
 - **Trial, not in the boot files yet:** runs until the next restart. Start as root: `setsid nohup sh /data/cool-mode/cool-mode.sh </dev/null >/dev/null 2>&1 &`.

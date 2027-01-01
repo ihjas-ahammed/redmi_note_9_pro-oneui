@@ -32,6 +32,7 @@ final class KeyPanel {
         all.put("Watch_Books_Mode", new String[]{"44", "books", "1"});
         all.put("Watch_Spotify_Mode", new String[]{"661", "spotify", "1"});
         all.put("Watch_Miles_Mode", new String[]{"11", "miles", "1"});
+        all.put("Watch_Water", new String[]{"664", "water", "1"});
         all.put("Watch_Photo", new String[]{"77", "photo", "0"});
         all.put("Watch_Photo_Clear", new String[]{"770", "photo", "clear"});
         for (int n = 1; n <= 9; n++) { // 771 the newest picture, 772 the one before; one more digit zooms in there
@@ -108,6 +109,12 @@ final class KeyPanel {
         typing.setOnClickListener(v -> { KeypadLink.on(a, !KeypadLink.on(a)); show.run(); });
         a.keys.addView(typing, a.below(16));
         a.keys.addView(a.caption("Experimental. When a text box is open, dial the word on the watch. OFF brings the crown's letters back. Counts from the next time you start a mode."), a.below(5));
+        TextView water = a.button("", SURFACE, TEXT);
+        Runnable drops = () -> water.setText(WaterAlarm.on(a) ? "Water reminders: ON" : "Water reminders: OFF");
+        drops.run();
+        water.setOnClickListener(v -> { WaterAlarm.on(a, !WaterAlarm.on(a)); drops.run(); });
+        a.keys.addView(water, a.below(16));
+        a.keys.addView(a.caption("Every 2 hours from 8 am to 10 pm on the watch. Turn the crown for the glasses, hold it to save them in Miles."), a.below(5));
         a.keys.addView(a.label("Mappings", 18, TEXT, true), a.below(22));
         a.keys.addView(a.caption("Tap a row to assign an action. New button codes appear during testing. Avoid sensitive actions."), a.below(5));
         a.keys.addView(rows = a.column(), a.below(4));

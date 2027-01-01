@@ -235,11 +235,21 @@ The user moves the watch from the patched reCMF to their own app Miles (`ai.meta
 - **Backup:** `/data/recmf-backup-20270101` on the phone, root only (APKs, all data, `SUMMARY.txt`, checksums). It holds the watch's key and health data: never in git. Kept until the user says to delete it.
 - **State:** since 1 Jan 2027 reCMF is off (`pm disable-user`) and Miles holds the watch. Replies, settings and sports are put back, and the three apps below are installed. Tap Macros and Call Toggles are both allowed in Miles.
 - **Test list (passed):** reconnect after a Miles update (the user saw it); keypad face shown and put back, photo face replaced three times (log). **Open:** notification, reply, `00`, saved phrase, music, volume, call, dialling, `11`, `661`, `663`, crown, letter dial, adding a face in Miles, weather, alarm, find, out of range, restart, sync and Health, the night, battery use. Miles is not in the battery exceptions (reCMF was): ask the user.
-- **Apps for Miles:** Tap Macros 8.5, Call Toggles 3.3, Muse Watch 2.1. The versions before (8.4, 3.2, 2.0) only work with reCMF, so install both sides together.
+- **Apps for Miles:** Tap Macros 8.5 or later, Call Toggles 3.3, Muse Watch 2.1. The versions before (8.4, 3.2, 2.0) only work with reCMF, so install both sides together.
 - **How:** `MilesApi.watch` for faces and replies, `watchKeys` in `WatchKeys`, `watchDial` in `Dial` (the gliding that was in `WatchLink`). Tap Macros asks for access under Keys > Connect Miles; Call Toggles has no screen: `am start -n dev.local.hotspot/.Allow` as root.
 - `WatchLink`, `LinkClient`, `native/` and `recmf-patch/` are no longer built and go when reCMF is removed, which needs the user's yes.
 - **Back:** `miles watch off`, `pm enable dev.recmf.debug`, the three old APKs from the backup (`pm install -r -d`), notification access for reCMF.
 - Faces before the switch: 274, 418 (keypad), 408, 419 (on screen), 396, 416 (photo). The photo face gets a new id with every photo.
+
+## Water reminders: 664 (Tap Macros 8.6, 1 Jan 2027)
+
+Asked for by the user: at 8, 10, 12, 14, 16, 18, 20 and 22 h a message on the watch on which the crown sets the glasses, and a long press saves them in Miles ("so we can be accurate and I can answer from the watch"). Not like the plain reminders of Arcane or of the watch itself; the watch's own one (`drink`) is off and stays off.
+
+- `WaterAlarm` sets one exact alarm at a time, and again after a restart (after the first unlock), an update or a changed clock. `Water` holds the times and the card's words, without Android (`tests/WaterTest`). `WaterMode` is the crown mode.
+- It starts at 1 glass, 0 to 12. Hold = `health water +N` through the Miles API, once per reminder. 2 clicks leave without saving. Without an answer the card says to look first, so nothing is added twice.
+- **The crown belongs to the reminder for 2 minutes, then 45 s after each key**, and then goes back to the watch without a word: the user does not want notifications while in the watch's menus. Too late: dial 664.
+- During a call, a macro, another mode, or with the watch away, it comes again after 10 minutes. It does not buzz the phone.
+- Switch: Keys tab, "Water reminders". Test hook (root): `-a water`, then `-a key --ei code 30` and `268435457` (hold). It writes real glasses: take them back with `miles health water -N`.
 
 ## Claude: 663 (Tap Macros 8.3, 31 Dec 2026)
 
