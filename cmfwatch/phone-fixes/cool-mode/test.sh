@@ -6,9 +6,9 @@ cat > $w/set <<'X'
 #!/bin/sh
 d=$(dirname "$0"); [ $1 = get ] && cat $d/$3 || echo $4 > $d/$3
 X
-printf '#!/bin/sh\ncat %s/off\n' $w > $w/off.sh; printf '#!/bin/sh\ncat %s/n\n' $w > $w/count; chmod +x $w/set $w/off.sh $w/count
+printf '#!/bin/sh\ncat %s/off\n' $w > $w/off.sh; printf '#!/bin/sh\ncat %s/n\n' $w > $w/count; printf '#!/bin/sh\ncat %s/h\n' $w > $w/hour; echo 12 > $w/h; chmod +x $w/set $w/off.sh $w/count $w/hour
 echo 0 > $w/off; echo 102 > $w/screen_brightness; echo 1 > $w/screen_brightness_mode; echo 365 > $w/t; echo 600 > $w/lit; echo 0 > $w/n
-run() { DIR=$w/state TEMP=$w/t LIT=$w/lit CPU=$w/cpu SET=$w/set COUNT=$w/count NOTE=true OFFPROP=$w/off.sh EVERY=0.02 sh cool-mode.sh 2>$w/err & p=$!; sleep 0.3; }
+run() { DIR=$w/state TEMP=$w/t LIT=$w/lit CPU=$w/cpu SET=$w/set COUNT=$w/count HOUR=$w/hour NOTE=true OFFPROP=$w/off.sh EVERY=0.02 sh cool-mode.sh 2>$w/err & p=$!; sleep 0.3; }
 is() { got="$(cat $w/screen_brightness) $(cat $w/screen_brightness_mode) $(cat $w/cpu/cpu0/cpufreq/scaling_max_freq) $(cat $w/cpu/cpu6/cpufreq/scaling_max_freq)"
   [ "$got" = "$2" ] && echo "ok   $1" || { echo "FAIL $1: $got, not $2"; bad=1; }; }
 n() { echo $1 > $w/n; sleep 0.7; }
@@ -28,6 +28,8 @@ kill -9 $p; wait $p 2>/dev/null; cap 2323200; run; is "restart goes on, not dimm
 n 0;      is "not put back, but adaptive" "180 1 1804800 2323200"; echo 102 > $w/screen_brightness
 n 20; kill -9 $p; wait $p 2>/dev/null; echo 0 > $w/n; run; sleep 0.5; is "restart when all is well puts it back" "$N"
 n 20; echo 1 > $w/off; sleep 0.3; is "switched off" "$N"; echo 0 > $w/n; echo 0 > $w/off
+for h in 22 03 09 18; do echo $h > $w/h; n 20; is "never at $h h" "$N"; done
+echo 10 > $w/h; sleep 0.3; is "by day it does" "$C"; echo 18 > $w/h; sleep 0.3; is "on when the evening comes: off" "$N"; echo 17 > $w/h; echo 0 > $w/n; sleep 0.3
 n 20; n junk; is "a bad count changes nothing" "$C"
 kill $p; sleep 0.4; is "stopped: back to normal" "$N"
 echo junk > $w/n; run; is "a bad count does not start it" "$N"

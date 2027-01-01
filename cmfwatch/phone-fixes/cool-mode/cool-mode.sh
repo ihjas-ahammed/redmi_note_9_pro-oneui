@@ -1,7 +1,8 @@
 #!/system/bin/sh
 # When the touch chip of this screen reports fault taps (touches without a finger position): brightness to 10% and a slower
-# CPU, until they stop. Brightness the user sets meanwhile stays; adaptive brightness is on again afterwards. Off at once: setprop persist.coolmode.off 1
+# CPU, until they stop. Only by day (10 to 18 h): the user never has the fault at night. Brightness the user sets meanwhile stays; adaptive brightness is on again afterwards. Off at once: setprop persist.coolmode.off 1
 ON=${ON:-12} OFF=${OFF:-4}                    # fault taps: on from 12 in 2 minutes, off at 4 or fewer in 3 minutes
+FROM=${FROM:-10} TO=${TO:-18} HOUR=${HOUR:-"date +%H"}   # hours of the day in which it may be on
 DIM=${DIM:-26} EVERY=${EVERY:-20} DIR=${DIR:-/data/cool-mode}
 CPU=${CPU:-/sys/devices/system/cpu} LIT=${LIT:-/sys/class/backlight/panel0-backlight/brightness}
 TEMP=${TEMP:-/sys/class/power_supply/battery/temp}
@@ -14,6 +15,7 @@ kernel() {
   dmesg | grep -E "no touch point information|abnormal touch data" | tr -d '[]' | awk -v from=$((${u%.*}-$1)) '$1 >= from { n++ } END { print n+0 }'
 }
 COUNT=${COUNT:-kernel}
+day() { h=$($HOUR); h=${h#0}; num "$h" && [ $h -ge $FROM ] && [ $h -lt $TO ]; }
 num() { case $1 in ''|*[!0-9]*) return 1;; esac; }
 
 caps() {  # $1 = slow: about 70% and 55%; else what the CPU can do
@@ -57,7 +59,7 @@ mkdir -p $DIR; chmod 700 $DIR; on=0 n=0 calm=0 was=0
 trap '[ $on = 1 ] && finish; exit 0' TERM INT HUP
 while :; do
   read -r lit < $LIT
-  if [ "$($OFFPROP)" = 1 ]; then [ $on = 1 ] && finish
+  if [ "$($OFFPROP)" = 1 ] || ! day; then [ $on = 1 ] && finish
   elif [ $on = 0 ]; then
     if [ "$lit" != 0 ]; then                  # nobody touches a dark screen
       n=$($COUNT 120); num "$n" || n=0

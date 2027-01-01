@@ -9,6 +9,7 @@ temperature: the screen gets hot, not the battery.
 |---|---|
 | **On** | 12 in 2 minutes |
 | **Off** | 4 or fewer in 3 minutes, after at least 3 minutes |
+| **Never** | from 18 h to 10 h |
 
 On: brightness 26 of 255 (10%), automatic brightness off, CPU at most 1.25 / 1.27 GHz instead of 1.80 / 2.32, and a notification. Off: everything as before,
 and adaptive brightness on, also if it was off (the user's wish). Brightness that the user changes meanwhile stays and is not put back. A lower CPU limit of
@@ -16,6 +17,9 @@ thermal-engine is not lifted while it is on. `/data/cool-mode/state` exists whil
 
 **Not proven:** 1 Jan 2027, 21 fault taps around 15:12 when the user reported the fault, but also 30 around 15:45, when they said that it was fine.
 `/data/cool-mode/log` (time, event, fault taps, battery in 0.1 °C; no positions) is for finding better limits: compare it with what the user reports.
+
+**Only from 10 to 18 h** (the user, 1 Jan 2027: "this never happens at night, it's probably around noon"): at 21:52 it came on at 27 fault taps with the battery at
+35 °C while the screen was fine, and only made the phone slow. So fault taps alone do not prove the fault. At 18 h it goes off by itself.
 
 First time on its own: 1 Jan 2027, 18:21 to 18:25, 14 fault taps, battery only 37.1 °C. The user says that no phone was around then: the fault taps came without anybody touching it, and whether the shadow showed is not known.
 
