@@ -110,3 +110,9 @@ The Face recognition page in Settings stays blank. What was tried and what was l
 ### Touch lag when the phone is hot
 
 This lag also happens on other ROMs, so it is not caused by One UI. The likely causes are thermal throttling of the CPU (which can be tuned, or helped with a touch boost) or the touch controller/panel behaving badly when hot (hardware). Next step: heat the phone under load while logging CPU frequency caps, thermal zones and raw `getevent` timing to tell the two apart.
+
+Seen while it happened (1 Jan 2027, screen also showed a faint shadow of earlier pictures):
+- The panel is `dsi_ft8756_huaxing_vid_display`, an LCD whose FocalTech FT8756 chip drives **both touch and display**, so one hot chip can cause both faults.
+- CPU limits were not lowered (1.80 / 2.32 GHz, the maximum) and no cooling step was active on the CPU, so throttling did not cause it. Board sensors 42 to 43 °C, battery 39.7 °C.
+- The touch chip raised interrupts without a touch in them (`fts_read_parse_touchdata:no touch point information`, 118 in 3.2 hours) and once sent abnormal data. Most came in groups while the battery was at 37 °C or more; whether heat or simply more touching caused that is not measured.
+- The kernel log had no display (DSI/SDE) error or underrun. Not done yet: a screenshot while the shadow shows. If the shadow is not in it, it is made by the panel.
