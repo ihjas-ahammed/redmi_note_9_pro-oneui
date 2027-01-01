@@ -241,7 +241,7 @@ The user moves the watch from the patched reCMF to their own app Miles (`ai.meta
 - **Back:** `miles watch off`, `pm enable dev.recmf.debug`, the three old APKs from the backup (`pm install -r -d`), notification access for reCMF.
 - Faces before the switch: 274, 418 (keypad), 408, 419 (on screen), 396, 416 (photo). The photo face gets a new id with every photo.
 
-## Water reminders: 664 (Tap Macros 8.6, 1 Jan 2027)
+## Water reminders: 664 (Tap Macros 8.6.1, 1 Jan 2027)
 
 Asked for by the user: at 8, 10, 12, 14, 16, 18, 20 and 22 h a message on the watch on which the crown sets the glasses, and a long press saves them in Miles ("so we can be accurate and I can answer from the watch"). Not like the plain reminders of Arcane or of the watch itself; the watch's own one (`drink`) is off and stays off.
 
@@ -249,6 +249,8 @@ Asked for by the user: at 8, 10, 12, 14, 16, 18, 20 and 22 h a message on the wa
 - It starts at 1 glass, 0 to 12. Hold = `health water +N` through the Miles API, once per reminder. Miles then checks the step of the linked daily task by itself (Miles 2127010108; Health > water row) and the card names it. 2 clicks leave without saving. Without an answer the card says to look first, so nothing is added twice.
 - **The crown belongs to the reminder for 2 minutes, then 45 s after each key**, and then goes back to the watch without a word: the user does not want notifications while in the watch's menus. Too late: dial 664.
 - During a call, a macro, another mode, or with the watch away, it comes again after 10 minutes. It does not buzz the phone.
+- **Checked on the phone (1 Jan, 23:05), keys by test hook:** start from the alarm's receiver, the card and both turns confirmed by the watch (`miles watch log`), hold saved the glasses and checked the step, `664` taken, next exact alarm 08:00. Not yet: a real reminder on time, and the crown in the user's hand.
+- In 8.6 the card never showed the total or the checked step: the values of a Miles answer are in `Result.object()` (its `data`), not in `json()`.
 - Switch: Keys tab, "Water reminders". Test hook (root): `-a water`, then `-a key --ei code 30` and `268435457` (hold). It writes real glasses: take them back with `miles health water -N`.
 
 ## Claude: 663 (Tap Macros 8.3, 31 Dec 2026)

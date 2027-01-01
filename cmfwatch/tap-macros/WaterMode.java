@@ -33,7 +33,7 @@ final class WaterMode implements WatchMode {
             int n = -1;
             try {
                 MilesApi.Result r = MilesApi.run(c, "health", "show");
-                if (r.ok()) n = r.json().optInt("water_glasses", -1);
+                if (r.ok()) n = r.object().optInt("water_glasses", -1);
             } catch (Exception e) { Log.w("WaterMode", "no count"); }
             int today = n;
             main.post(() -> { water.today(today); asked = true; first(); });
@@ -98,8 +98,8 @@ final class WaterMode implements WatchMode {
             try {
                 MilesApi.Result r = MilesApi.run(c, "health", "water", "+" + n);
                 if (r.ok()) {
-                    total = r.json().optInt("water_glasses", -1);
-                    step = r.json().optString("checked", null); // the step of the task linked to water in Miles
+                    total = r.object().optInt("water_glasses", -1);
+                    step = r.object().optString("checked", null); // the step of the task linked to water in Miles
                 } else no = r.error();
             } catch (Exception e) { unsure = true; }
             int now = total;
