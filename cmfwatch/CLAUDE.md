@@ -233,6 +233,7 @@ He dialled 663 while it was only announced, and it rang as a real call.
 
 The user moves the watch from the patched reCMF to their own app Miles (`ai.meta.miles`, private repo `miles`: `docs/miles-watch-switch.md`, `docs/miles-api.md` "Watch"). **Only one of them may hold the watch.** Where this file says reCMF, WatchLink or `am attach-agent`, Miles does it once the switch is done.
 - **Backup:** `/data/recmf-backup-20270101` on the phone, root only (APKs, all data, `SUMMARY.txt`, checksums). It holds the watch's key and health data: never in git. Kept until the user says to delete it.
+- **State:** since 1 Jan 2027 reCMF is off (`pm disable-user`) and Miles holds the watch. Replies, settings and sports are put back, and the three apps below are installed. Next: the user allows them in Miles, then the tests.
 - **Apps for Miles:** Tap Macros 8.5, Call Toggles 3.3, Muse Watch 2.1. The versions before (8.4, 3.2, 2.0) only work with reCMF, so install both sides together.
 - **How:** `MilesApi.watch` for faces and replies, `watchKeys` in `WatchKeys`, `watchDial` in `Dial` (the gliding that was in `WatchLink`). Tap Macros asks for access under Keys > Connect Miles; Call Toggles has no screen: `am start -n dev.local.hotspot/.Allow` as root.
 - `WatchLink`, `LinkClient`, `native/` and `recmf-patch/` are no longer built and go when reCMF is removed, which needs the user's yes.
