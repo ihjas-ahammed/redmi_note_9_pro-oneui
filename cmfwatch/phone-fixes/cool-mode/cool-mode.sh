@@ -1,12 +1,19 @@
 #!/system/bin/sh
-# When the phone is warm enough for the touch and shadow fault of its screen: brightness to 10% and a slower CPU, until it
-# has cooled down. Brightness the user sets meanwhile stays; adaptive brightness is on again afterwards. Off at once: setprop persist.coolmode.off 1
-ON=${ON:-385} OFF=${OFF:-370}                 # battery, 0.1 C. Fault seen at 390 to 397, fine at 370 (1 Jan 2027)
-DIM=${DIM:-26} EVERY=${EVERY:-30} DIR=${DIR:-/data/cool-mode}
-CPU=${CPU:-/sys/devices/system/cpu} TEMP=${TEMP:-/sys/class/power_supply/battery/temp}
+# When the touch chip of this screen reports fault taps (touches without a finger position): brightness to 10% and a slower
+# CPU, until they stop. Brightness the user sets meanwhile stays; adaptive brightness is on again afterwards. Off at once: setprop persist.coolmode.off 1
+ON=${ON:-12} OFF=${OFF:-4}                    # fault taps: on from 12 in 2 minutes, off at 4 or fewer in 3 minutes
+DIM=${DIM:-26} EVERY=${EVERY:-20} DIR=${DIR:-/data/cool-mode}
+CPU=${CPU:-/sys/devices/system/cpu} LIT=${LIT:-/sys/class/backlight/panel0-backlight/brightness}
+TEMP=${TEMP:-/sys/class/power_supply/battery/temp}
 SET=${SET:-"timeout 5 settings"} OFFPROP=${OFFPROP:-"getprop persist.coolmode.off"}
 NOTE=${NOTE:-"timeout 5 cmd notification post -t"}
 say() { log -t cool-mode "$1" 2>/dev/null; }
+# Fault taps in the last $1 seconds, from the log of the touch driver.
+kernel() {
+  read -r u x < /proc/uptime
+  dmesg | grep -E "no touch point information|abnormal touch data" | tr -d '[]' | awk -v from=$((${u%.*}-$1)) '$1 >= from { n++ } END { print n+0 }'
+}
+COUNT=${COUNT:-kernel}
 num() { case $1 in ''|*[!0-9]*) return 1;; esac; }
 
 caps() {  # $1 = slow: about 70% and 55%; else what the CPU can do
@@ -28,31 +35,41 @@ begin() {
     $SET put system screen_brightness $DIM
   fi
   caps slow; on=1
-  say "on at $t"; $NOTE "Cooling down" cool-mode "Screen 10%, slower CPU until the battery is at $((OFF/10)) C" >/dev/null 2>&1
+  say "on: $n fault taps"; note on; $NOTE "Cooling down" cool-mode "Fault taps on the screen: 10% bright and a slower CPU until they stop" >/dev/null 2>&1
 }
 finish() {
   read -r b m < $DIR/state
   caps full
   now=$($SET get system screen_brightness)
   [ "$b" != 0 ] && [ "$now" = $DIM ] && $SET put system screen_brightness $b   # not touched by the user
-  $SET put system screen_brightness_mode 1    # the user wants adaptive brightness whenever the phone is cool
+  $SET put system screen_brightness_mode 1    # the user wants adaptive brightness whenever all is well
   rm -f $DIR/state; on=0
-  say "off at $t"; $NOTE "Cooled down" cool-mode "Screen and CPU are back to normal" >/dev/null 2>&1
+  say "off"; note off; $NOTE "Screen is fine again" cool-mode "Brightness is adaptive, CPU at full speed" >/dev/null 2>&1
 }
 
-mkdir -p $DIR; chmod 700 $DIR; on=0 hits=0 t=0
-if [ -f $DIR/state ]; then                    # it ended while on: go on, or put things back
-  read -r t < $TEMP; num "$t" && [ $t -gt $OFF ] && on=1 || finish
-fi
+note() {  # time, what, fault taps, battery: to find better limits. No positions.
+  read -r c < $TEMP; echo "$(date '+%m-%d %H:%M:%S') $1 $n $c" >> $DIR/log
+  [ $(wc -l < $DIR/log) -gt 2000 ] && tail -n 1000 $DIR/log > $DIR/log2 && mv $DIR/log2 $DIR/log
+}
+
+mkdir -p $DIR; chmod 700 $DIR; on=0 n=0 calm=0 was=0
+[ -f $DIR/state ] && on=1                     # it ended while on: go on until all is well
 trap '[ $on = 1 ] && finish; exit 0' TERM INT HUP
 while :; do
-  read -r t < $TEMP
-  if [ "$($OFFPROP)" = 1 ]; then [ $on = 1 ] && finish; hits=0
-  elif num "$t" && [ $t -ge 100 ] && [ $t -le 700 ]; then
-    if [ $on = 0 ]; then [ $t -ge $ON ] && hits=$((hits+1)) || hits=0
-    else [ $t -le $OFF ] && hits=$((hits+1)) || hits=0; fi
-    if [ $hits -ge 2 ]; then hits=0; [ $on = 0 ] && begin || finish   # two readings in a row
-    elif [ $on = 1 ]; then caps slow; fi                              # other services lift it again
+  read -r lit < $LIT
+  if [ "$($OFFPROP)" = 1 ]; then [ $on = 1 ] && finish
+  elif [ $on = 0 ]; then
+    if [ "$lit" != 0 ]; then                  # nobody touches a dark screen
+      n=$($COUNT 120); num "$n" || n=0
+      [ $n -gt 0 ] && [ $n != $was ] && note seen
+      was=$n
+      [ $n -ge $ON ] && begin && calm=0
+    fi
+  else
+    caps slow                                 # other services lift it again
+    n=$($COUNT 180); num "$n" || n=99
+    calm=$((calm+1))
+    [ $calm -ge 9 ] && [ $n -le $OFF ] && finish && was=0   # at least 3 minutes
   fi
   sleep $EVERY & wait $!
 done

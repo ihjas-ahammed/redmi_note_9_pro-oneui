@@ -1,21 +1,24 @@
-# Cool mode: dim and slow while the screen fault is likely
+# Cool mode: dim and slow while the screen has its fault
 
-When the phone is warm, this LCD shows a faint shadow of earlier pictures and touch gets slightly worse (see the main README, "Touch lag when the phone is hot").
-Nothing on the phone reports the shadow. The touch chip's empty frames are no sign either: 34 came within minutes while all was well. So the battery temperature decides:
+At times this LCD shows a faint shadow of earlier pictures and touch gets slightly worse (main README, "Touch lag when the phone is hot"). Nothing reports the
+shadow, but one chip drives touch and display, and it also sends **fault taps**: trains of interrupts 7 to 9 ms apart without a finger position
+(`FTS_TS ... no touch point information`, or `abnormal touch data`, in the kernel log). The user asked to switch on those, not on the battery's
+temperature: the screen gets hot, not the battery.
 
-| | Battery |
+| | Fault taps |
 |---|---|
-| Fault seen (1 Jan 2027, 15:10) | 39.0 to 39.7 °C |
-| Fine again (15:50) | 37.0 °C |
-| **On** | 38.5 °C, two readings 30 s apart |
-| **Off** | 37.0 °C, two readings |
+| **On** | 12 in 2 minutes |
+| **Off** | 4 or fewer in 3 minutes, after at least 3 minutes |
 
-On: brightness 26 of 255 (10%), automatic brightness off, CPU at most 1.25 / 1.27 GHz instead of 1.80 / 2.32, and a notification. Off: everything as before, and adaptive brightness on, also if it was off (the user's wish).
-Brightness that the user changes meanwhile stays and is not put back. A lower CPU limit of thermal-engine is never lifted while it is on. The state is in
-`/data/cool-mode/state`, so a restart in between goes on if the phone is still warm, or puts everything back. It also comes on when charging or a game warms the battery that much.
+On: brightness 26 of 255 (10%), automatic brightness off, CPU at most 1.25 / 1.27 GHz instead of 1.80 / 2.32, and a notification. Off: everything as before,
+and adaptive brightness on, also if it was off (the user's wish). Brightness that the user changes meanwhile stays and is not put back. A lower CPU limit of
+thermal-engine is not lifted while it is on. `/data/cool-mode/state` exists while it is on, so a restart in between goes on or puts everything back.
 
-- Test without a phone: `bash test.sh`. Checked on the phone with low thresholds: brightness 102, 26, 102; CPU down and back.
-- **Trial, not in the boot files yet:** runs from `/data/cool-mode/cool-mode.sh` until the next restart. Start: `setsid nohup sh /data/cool-mode/cool-mode.sh </dev/null >/dev/null 2>&1 &` as root.
+**Not proven:** 1 Jan 2027, 21 fault taps around 15:12 when the user reported the fault, but also 30 around 15:45, when they said that it was fine.
+`/data/cool-mode/log` (time, event, fault taps, battery in 0.1 °C; no positions) is for finding better limits: compare it with what the user reports.
+
+- Test without a phone: `bash test.sh`.
+- **Trial, not in the boot files yet:** runs until the next restart. Start as root: `setsid nohup sh /data/cool-mode/cool-mode.sh </dev/null >/dev/null 2>&1 &`.
   To keep it, add it to `odmfix` like `thermal-bridge` (back up first) once the user has said that it helps.
 - Off at once: `setprop persist.coolmode.off 1`; on again: `setprop persist.coolmode.off 0`.
-- The two temperatures come from a single occurrence: adjust `ON` and `OFF` when the user reports the fault at another one.
+- Stop it by its process id: `pkill -f` with the path also hits the shell that runs it.
