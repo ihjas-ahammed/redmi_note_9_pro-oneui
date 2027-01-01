@@ -20,8 +20,8 @@ caps() {  # $1 = slow: about 70% and 55%; else what the CPU can do
   for c in "0 1248000" "6 1267200"; do
     f=$CPU/cpu${c% *}/cpufreq; v=${c#* }
     [ "$1" = slow ] || read -r v < $f/cpuinfo_max_freq
-    read -r n < $f/scaling_max_freq
-    if [ "$1" = slow ]; then [ $n -gt $v ] && echo $v > $f/scaling_max_freq   # never lift a lower limit of thermal-engine
+    read -r q < $f/scaling_max_freq
+    if [ "$1" = slow ]; then [ $q -gt $v ] && echo $v > $f/scaling_max_freq   # never lift a lower limit of thermal-engine
     else echo $v > $f/scaling_max_freq; fi
   done
 }

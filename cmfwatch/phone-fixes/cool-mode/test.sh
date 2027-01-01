@@ -16,7 +16,7 @@ cap() { echo $1 > $w/cpu/cpu6/cpufreq/scaling_max_freq; sleep 0.2; }
 N="102 1 1804800 2323200" C="26 0 1248000 1267200"
 run;      is "normal" "$N"
 n 11;     is "a few fault taps" "$N"
-echo 0 > $w/lit; n 30; is "dark screen" "$N"; echo 600 > $w/lit
+echo 0 > $w/lit; sleep 0.3; n 30; is "dark screen" "$N"; echo 600 > $w/lit
 n 21;     is "fault: dim and slow" "$C"
 n 5;      is "stays on while some still come" "$C"
 cap 2323200; is "limit is set again" "$C"
@@ -32,5 +32,6 @@ n 20; n junk; is "a bad count changes nothing" "$C"
 kill $p; sleep 0.4; is "stopped: back to normal" "$N"
 echo junk > $w/n; run; is "a bad count does not start it" "$N"
 echo 20 > $w/screen_brightness; n 20; is "already darker: left" "20 1 1248000 1267200"; n 0; is "and after" "20 1 1804800 2323200"
+grep -q " on 20 365$" $w/state/log && ! grep -qE " (on|off) [0-9]{5}" $w/state/log && echo "ok   the log has the number of fault taps" || { echo "FAIL log"; bad=1; }
 [ -s $w/err ] && { echo "FAIL errors:"; sort -u $w/err | head -5; bad=1; }
 exit $bad
