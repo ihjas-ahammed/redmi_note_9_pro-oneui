@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # When the phone is warm enough for the touch and shadow fault of its screen: brightness to 10% and a slower CPU, until it
-# has cooled down. Brightness the user sets meanwhile stays. Off at once: setprop persist.coolmode.off 1
+# has cooled down. Brightness the user sets meanwhile stays; adaptive brightness is on again afterwards. Off at once: setprop persist.coolmode.off 1
 ON=${ON:-385} OFF=${OFF:-370}                 # battery, 0.1 C. Fault seen at 390 to 397, fine at 370 (1 Jan 2027)
 DIM=${DIM:-26} EVERY=${EVERY:-30} DIR=${DIR:-/data/cool-mode}
 CPU=${CPU:-/sys/devices/system/cpu} TEMP=${TEMP:-/sys/class/power_supply/battery/temp}
@@ -34,16 +34,16 @@ finish() {
   read -r b m < $DIR/state
   caps full
   now=$($SET get system screen_brightness)
-  if [ "$b" != 0 ] && [ "$now" = $DIM ]; then  # not touched by the user
-    $SET put system screen_brightness $b
-    [ "$m" = 0 ] || $SET put system screen_brightness_mode $m
-  fi
+  [ "$b" != 0 ] && [ "$now" = $DIM ] && $SET put system screen_brightness $b   # not touched by the user
+  $SET put system screen_brightness_mode 1    # the user wants adaptive brightness whenever the phone is cool
   rm -f $DIR/state; on=0
   say "off at $t"; $NOTE "Cooled down" cool-mode "Screen and CPU are back to normal" >/dev/null 2>&1
 }
 
 mkdir -p $DIR; chmod 700 $DIR; on=0 hits=0 t=0
-[ -f $DIR/state ] && finish
+if [ -f $DIR/state ]; then                    # it ended while on: go on, or put things back
+  read -r t < $TEMP; num "$t" && [ $t -gt $OFF ] && on=1 || finish
+fi
 trap '[ $on = 1 ] && finish; exit 0' TERM INT HUP
 while :; do
   read -r t < $TEMP

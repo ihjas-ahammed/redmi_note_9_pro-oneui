@@ -21,9 +21,12 @@ echo 2323200 > $w/cpu/cpu6/cpufreq/scaling_max_freq; sleep 0.3; is "limit is set
 echo 1113600 > $w/cpu/cpu6/cpufreq/scaling_max_freq; sleep 0.3; is "a lower limit stays" "26 0 1248000 1113600"
 t 370;    is "back to normal" "$N"
 t 395; echo 180 > $w/screen_brightness; sleep 0.3; is "the user's brightness stays" "180 0 1248000 1267200"
-t 360;    is "and is not put back" "180 0 1804800 2323200"
+t 360;    is "and is not put back, but adaptive" "180 1 1804800 2323200"
 echo 102 > $w/screen_brightness; echo 1 > $w/screen_brightness_mode
 t 390; kill -9 $p; wait $p 2>/dev/null; t 360; run; is "restart while on puts it back" "$N"
+t 390; echo 90 > $w/screen_brightness; kill -9 $p; wait $p 2>/dev/null; echo 2323200 > $w/cpu/cpu6/cpufreq/scaling_max_freq; run; is "restart while still warm goes on, not dimmed again" "90 0 1248000 1267200"
+t 360;    is "cool: adaptive" "90 1 1804800 2323200"; echo 102 > $w/screen_brightness
+echo 0 > $w/screen_brightness_mode; t 390; t 360; is "adaptive even if it was off before" "$N"
 t 390; echo 1 > $w/off; sleep 0.4; is "switched off" "$N"; echo 0 > $w/off
 t 390; t junk; is "a bad reading changes nothing" "$C"; t 1200; is "nor a wild one" "$C"
 kill $p; sleep 0.4; is "stopped: back to normal" "$N"
