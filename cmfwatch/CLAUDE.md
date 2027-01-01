@@ -229,6 +229,16 @@ He dialled 663 while it was only announced, and it rang as a real call.
 - Checked on 31 Dec with 29 numbers, 70 to 240 ms each (the Bluetooth app waits 900).
 - Check at least: every new code true; an unused short number true; 100, 101, 102, 108, 112 false; a 10-digit number false; 1, 8 and 35 false (they need their call).
 
+## From reCMF to Miles (started 1 Jan 2027, not finished)
+
+The user moves the watch from the patched reCMF to their own app Miles (`ai.meta.miles`, private repo `miles`: `docs/miles-watch-switch.md`, `docs/miles-api.md` "Watch"). **Only one of them may hold the watch.** Where this file says reCMF, WatchLink or `am attach-agent`, Miles does it once the switch is done.
+- **Backup:** `/data/recmf-backup-20270101` on the phone, root only (APKs, all data, `SUMMARY.txt`, checksums). It holds the watch's key and health data: never in git. Kept until the user says to delete it.
+- **Apps for Miles:** Tap Macros 8.5, Call Toggles 3.3, Muse Watch 2.1. The versions before (8.4, 3.2, 2.0) only work with reCMF, so install both sides together.
+- **How:** `MilesApi.watch` for faces and replies, `watchKeys` in `WatchKeys`, `watchDial` in `Dial` (the gliding that was in `WatchLink`). Tap Macros asks for access under Keys > Connect Miles; Call Toggles has no screen: `am start -n dev.local.hotspot/.Allow` as root.
+- `WatchLink`, `LinkClient`, `native/` and `recmf-patch/` are no longer built and go when reCMF is removed, which needs the user's yes.
+- **Back:** `miles watch off`, `pm enable dev.recmf.debug`, the three old APKs from the backup (`pm install -r -d`), notification access for reCMF.
+- Faces before the switch: 274, 418 (keypad), 408, 419 (on screen), 396, 416 (photo).
+
 ## Claude: 663 (Tap Macros 8.3, 31 Dec 2026)
 
 `cursor=claude`; `Claude.java` tidies the app's pages for the crown, `ScreenCursor` does the steps, `ScrollMode` the cards. Asked for by the user: sessions first, then latest output, whether it runs, write and send, attach files.

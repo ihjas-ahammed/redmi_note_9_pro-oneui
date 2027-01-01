@@ -6,7 +6,7 @@ public class DialTest {
 
     private static String shown(int step, int word) {
         byte[] p = new byte[199];
-        WatchLink.fill(p, step, word);
+        Dial.fill(p, step, word);
         int now = (p[1] & 255) - 100, air = (p[5] & 255) << 8 | p[6] & 255;
         check(now >= 52 && now < 130 && air < 756 && (p[0] & 255) >= 54, "ranges");
         int[] l = {(p[0] & 255) % 27, (p[7] & 255) % 27, ((p[2] & 255) - 100) % 27, ((p[3] & 255) - 100) % 27, air % 27, air % 28};

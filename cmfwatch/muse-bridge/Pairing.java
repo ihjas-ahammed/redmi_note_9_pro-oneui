@@ -41,7 +41,7 @@ public class Pairing extends BroadcastReceiver {
                     break;
                 }
             }
-            if(watch==null){later("waiting for reCMF");return;}
+            if(watch==null){later("waiting for the watch");return;}
             if(addr==null)prefs.edit().putString("target",watch.getAddress()).apply();
             if(app.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()){later("waiting for unlock");return;}
             int bond=watch.getBondState();

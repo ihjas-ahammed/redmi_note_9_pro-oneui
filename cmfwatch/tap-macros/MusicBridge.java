@@ -10,13 +10,13 @@ import android.view.KeyEvent;
 import java.util.List;
 
 /**
- * A stand-in media session between the watch (reCMF) and Spotify. reCMF drives whichever session is
+ * A stand-in media session between the watch (Miles) and Spotify. Miles drives whichever session is
  * first, so this one mirrors Spotify and stays in front while nothing else plays. A play that comes
  * from the watch gets the volume rule: silent without headphones, at least half with them.
  * It is a NotificationListenerService only because reading other sessions needs that access.
  */
 public final class MusicBridge extends NotificationListenerService {
-    private static final String SPOTIFY = "com.spotify.music", WATCH = "dev.recmf.debug", TAG = "MusicBridge";
+    private static final String SPOTIFY = "com.spotify.music", WATCH = "ai.meta.miles", TAG = "MusicBridge";
     private static final long ACTIONS = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
             | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
             | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP;

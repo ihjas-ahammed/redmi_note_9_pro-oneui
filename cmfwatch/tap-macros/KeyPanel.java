@@ -97,9 +97,9 @@ final class KeyPanel {
         a.keys.addView(card);
         a.keys.addView(a.caption("Test runs for 2 minutes without actions. Run keeps listening until you stop it, or dial 9 on the watch to turn shortcuts on or off. Actions work while the phone is awake and unlocked. Stop from here or the notification. Reading watch diagnostics uses extra battery."), a.below(12));
         a.keys.addView(miles = a.button("Connect Miles", SURFACE, TEXT), a.below(16));
-        a.keys.addView(a.caption("For dial code 11: your tasks, goals and money on the watch. Miles asks what to allow."), a.below(5));
+        a.keys.addView(a.caption("Miles holds the watch: for its keys, faces and replies, and for dial code 11. Miles asks what to allow."), a.below(5));
         miles.setOnClickListener(v -> {
-            if (MilesApi.isAvailable(a)) MilesApi.connect(a, 11, MilesApi.READ, MilesApi.WRITE);
+            if (MilesApi.isAvailable(a)) MilesApi.connect(a, 11, MilesApi.READ, MilesApi.WRITE, MilesApi.CONTROL);
             else Toast.makeText(a, "Install the newest Miles first", Toast.LENGTH_SHORT).show();
         });
         TextView typing = a.button("", SURFACE, TEXT);
@@ -151,7 +151,7 @@ final class KeyPanel {
     private void checkMiles() {
         new Thread(() -> {
             boolean ok;
-            try { ok = MilesApi.access(a).containsAll(Arrays.asList(MilesApi.READ, MilesApi.WRITE)); }
+            try { ok = MilesApi.access(a).containsAll(Arrays.asList(MilesApi.READ, MilesApi.WRITE, MilesApi.CONTROL)); }
             catch (MilesApi.MilesException e) { ok = false; }
             boolean in = ok;
             a.ui.post(() -> miles.setText(in ? "Miles connected" : "Connect Miles"));

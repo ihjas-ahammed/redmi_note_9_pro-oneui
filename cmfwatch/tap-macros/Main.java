@@ -381,20 +381,20 @@ public class Main extends Activity {
         b.show();
     }
 
-    static final String QR_FILE = "/data/data/dev.recmf.debug/files/quick_replies.txt";
     static final int QR_MAX = 100, QR_SET = 10, QR_BYTES = 100;
-    static final String QR_SETFILE = "/data/data/dev.recmf.debug/files/qr_set";
 
     void quickReplies() {
         new Thread(() -> {
-            String cur = "";
-            try { cur = AdbShell.run("cat " + QR_FILE); } catch (Exception e) { /* none yet */ }
             final java.util.List<String> have = new java.util.ArrayList<>();
-            for (String l : cur.replace("\r", "").split("\n")) if (!l.trim().isEmpty() && have.size() < QR_MAX) have.add(l.trim());
-            int act = 0;
-            try { act = Integer.parseInt(AdbShell.run("cat " + QR_SETFILE).replace("\r", "").trim()); } catch (Exception e) { /* first set */ }
-            final int active = act;
-            runOnUiThread(() -> quickRepliesDialog(have, active));
+            try {
+                org.json.JSONObject r = ai.meta.miles.api.MilesApi.watch(this, "replies", null);
+                org.json.JSONArray all = r.getJSONArray("replies");
+                for (int i = 0; i < all.length() && i < QR_MAX; i++) have.add(all.getString(i));
+                final int active = r.getInt("set") - 1;
+                runOnUiThread(() -> quickRepliesDialog(have, active));
+            } catch (Exception e) { // an empty list here could be saved over the real one
+                runOnUiThread(() -> Toast.makeText(this, "Miles: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
         }).start();
     }
 
@@ -445,11 +445,9 @@ public class Main extends Activity {
                 new Thread(() -> {
                     String msg;
                     try {
-                        File tmp = new File(getFilesDir(), "qr.txt");
-                        try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
-                        String r = AdbShell.run("test -f " + QR_FILE + " && cat " + tmp.getAbsolutePath() + " > " + QR_FILE + " && echo ok");
-                        msg = r.contains("ok") ? "Saved. The watch updates in a few seconds." : "Open reCMF once first, then try again.";
-                    } catch (Exception e) { msg = "Could not save: " + e; }
+                        ai.meta.miles.api.MilesApi.watch(this, "set_replies", null, "list", text);
+                        msg = "Saved. The watch updates in a few seconds.";
+                    } catch (Exception e) { msg = "Could not save: " + e.getMessage(); }
                     final String m = msg;
                     runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
                 }).start();

@@ -64,15 +64,7 @@ public class Redirect extends CallRedirectionService {
         return out.toString().trim();
     }
 
-    /** Next set of quick replies; {word} (letters and spaces only) becomes the first reply of that set. */
     static final String PHRASES="/data/data/dev.local.macros/files/phrases.txt";
-    static String switchReplies(String word){
-        if(word!=null) word=word.replace("'","'\\''");
-        return "D=/data/data/dev.recmf.debug/files; [ -f $D/qr_set ] || { echo 'Quick replies: open reCMF once first'; exit 0; }; "
-       +"N=$(grep -c . $D/quick_replies.txt); T=$(( (N+9)/10 )); [ $T -lt 1 ] && T=1; S=$(cat $D/qr_set); S=$(( (S+1) % T )); "
-       +(word==null?"echo -n > $D/qr_first; ":"echo '"+word+"' > $D/qr_first; ")
-       +"echo $S > $D/qr_set; echo \"Quick replies: set $((S+1)) of $T"+(word==null?"":" + your phrase")+"\"";
-    }
 
     @Override public void onPlaceCall(Uri handle,PhoneAccountHandle account,boolean interactive){
         final long received = android.os.SystemClock.elapsedRealtime();
@@ -108,7 +100,7 @@ public class Redirect extends CallRedirectionService {
                     String msg;
                     try{
                         String ph=AdbShell.run("[ -f "+PHRASES+" ] && grep -m1 '^"+pc+"=' "+PHRASES+" 2>/dev/null | cut -d= -f2-",8000).trim();
-                        msg=ph.isEmpty()?"Quick replies: no saved phrase "+pc:AdbShell.run(switchReplies(ph),8000).trim();
+                        msg=ph.isEmpty()?"Quick replies: no saved phrase "+pc:Replies.next(c,ph);
                     }catch(Exception e){ msg="Quick replies: "+e; }
                     Log.w("Hotspot123",msg);
                     if(msg.startsWith("Quick replies: set")) Chime.ok(c); else Chime.fail(c);   // while the call is still held: the watch audio link is up
@@ -128,7 +120,7 @@ public class Redirect extends CallRedirectionService {
                 }
                 new Thread(()->{
                     String msg;
-                    try{ msg=AdbShell.run(switchReplies(word),8000).trim(); }catch(Exception e){ msg="Quick replies: "+e; }
+                    msg=Replies.next(c,word);
                     Log.w("Hotspot123",msg);
                     if(msg.startsWith("Quick replies: set")) Chime.ok(c); else Chime.fail(c);   // while the call is still held: the watch audio link is up
                     cancelCall(); if(dark!=null) dark.release();

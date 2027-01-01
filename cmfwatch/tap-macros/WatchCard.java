@@ -49,7 +49,7 @@ final class WatchCard {
         post(title, text);
     }
 
-    // Short and not ongoing, so reCMF passes it to the watch.
+    // Short and not ongoing, so Miles passes it to the watch.
     private void post(String title, String text) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         title = Lines.fitTitle(title);

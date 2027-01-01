@@ -671,103 +671,6 @@
     return-object p0
 .end method
 
-.method static switchReplies(Ljava/lang/String;)Ljava/lang/String;
-    .locals 3
-
-    .line 70
-    if-eqz p0, :cond_0
-
-    const-string v0, "\'"
-
-    const-string v1, "\'\\\'\'"
-
-    invoke-virtual {p0, v0, v1}, Ljava/lang/String;->replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;
-
-    move-result-object p0
-
-    .line 73
-    :cond_0
-    if-nez p0, :cond_1
-
-    const-string v0, "echo -n > $D/qr_first; "
-
-    goto :goto_0
-
-    :cond_1
-    new-instance v0, Ljava/lang/StringBuilder;
-
-    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
-
-    const-string v1, "echo \'"
-
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v0
-
-    invoke-virtual {v0, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v0
-
-    const-string v1, "\' > $D/qr_first; "
-
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v0
-
-    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v0
-
-    .line 74
-    :goto_0
-    if-nez p0, :cond_2
-
-    const-string p0, ""
-
-    goto :goto_1
-
-    :cond_2
-    const-string p0, " + your phrase"
-
-    :goto_1
-    new-instance v1, Ljava/lang/StringBuilder;
-
-    invoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V
-
-    const-string v2, "D=/data/data/dev.recmf.debug/files; [ -f $D/qr_set ] || { echo \'Quick replies: open reCMF once first\'; exit 0; }; N=$(grep -c . $D/quick_replies.txt); T=$(( (N+9)/10 )); [ $T -lt 1 ] && T=1; S=$(cat $D/qr_set); S=$(( (S+1) % T )); "
-
-    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    invoke-virtual {v1, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v0
-
-    const-string v1, "echo $S > $D/qr_set; echo \"Quick replies: set $((S+1)) of $T"
-
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v0
-
-    invoke-virtual {v0, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object p0
-
-    const-string v0, "\""
-
-    invoke-virtual {p0, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object p0
-
-    invoke-virtual {p0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object p0
-
-    .line 71
-    return-object p0
-.end method
-
 .method private static toggle(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
     .locals 2
 
@@ -1114,11 +1017,7 @@
     goto :goto_0
 
     :cond_0
-    invoke-static {v0}, Ldev/local/hotspot/Redirect;->switchReplies(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object p1
-
-    invoke-static {p1, v1}, Ldev/local/hotspot/AdbShell;->run(Ljava/lang/String;I)Ljava/lang/String;
+    invoke-static {p2, v0}, Ldev/local/hotspot/Replies;->next(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object p1
 
@@ -1231,13 +1130,7 @@
 
     .line 133
     :try_start_0
-    invoke-static {p1}, Ldev/local/hotspot/Redirect;->switchReplies(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object p1
-
-    const/16 v0, 0x1f40
-
-    invoke-static {p1, v0}, Ldev/local/hotspot/AdbShell;->run(Ljava/lang/String;I)Ljava/lang/String;
+    invoke-static {p2, p1}, Ldev/local/hotspot/Replies;->next(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object p1
 

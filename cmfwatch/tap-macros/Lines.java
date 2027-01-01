@@ -14,7 +14,7 @@ import java.util.List;
 final class Lines {
     static final int SHOWN = 3, WIDTH = 340, TITLE = 410;
     private static final int WIDE = 32;                // letters not in the table: Chinese and the like, and empty boxes
-    private static final int BYTES = 126 / SHOWN - 1;  // reCMF passes on 128 bytes, which only matters for other scripts
+    private static final int BYTES = 126 / SHOWN - 1;  // Miles passes on 128 bytes, which only matters for other scripts
     private static final byte[][] table = new byte[3][];
     private static final int[] from = new int[3];
 

@@ -1,17 +1,19 @@
 package dev.local.macros;
 
+import ai.meta.miles.api.MilesApi;
 import android.content.*;
 import android.os.*;
 import android.util.Log;
 import java.io.*;
 import java.nio.file.*;
+import org.json.JSONObject;
 
 /**
  * The watchface with the keypad on it (faces/keypad): shown while text is dialled, then the face from before comes back.
  * It stays on the watch, so this only switches. It is sent again only when the watch has lost it, which a restart of the
  * watch does, and only to a free place. Main thread only.
  */
-final class KeypadFace implements LinkClient.Listener {
+final class KeypadFace {
     private static final int CLOSED = 700; // a box that closes and opens again at once does not switch twice
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static KeypadFace current;
@@ -21,8 +23,6 @@ final class KeypadFace implements LinkClient.Listener {
     private static final Runnable go = KeypadFace::go;
 
     private final boolean show = want;
-    private final LinkClient link;
-    private boolean sending;
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("keypadFace", Context.MODE_PRIVATE); }
 
@@ -44,54 +44,48 @@ final class KeypadFace implements LinkClient.Listener {
         current = new KeypadFace();
     }
 
-    private KeypadFace() { link = new LinkClient(c, this); }
+    private KeypadFace() { new Thread(this::work, "keypad face").start(); }
 
-    @Override public void ready() {
-        int id = prefs(c).getInt("id", 0);
-        if (show) link.send(WatchLink.SHOW, id, 0, null);
-        else link.send(WatchLink.SHOW, prefs(c).getInt("before", 0), id, null);
-    }
-
-    @Override public void text(String s) {
-        String[] a = s.split(" ");
-        if (sending) {
-            sending = false;
-            if (a[0].equals("ok")) {
-                prefs(c).edit().putInt("id", Integer.parseInt(a[1])).commit();
-                link.send(WatchLink.SHOW, Integer.parseInt(a[1]), 0, null);
-            } else { prefs(c).edit().remove("before").commit(); done(s); }
-        } else if (show && a[0].equals("ok")) {
-            before(a[1].equals(a[2]) ? prefs(c).getInt("last", 0) : Integer.parseInt(a[2]));
-            done(s);
-        } else if (show && a[0].equals("gone")) {
-            before(Integer.parseInt(a[1]));
-            sending = true;
-            send();
-        } else {
-            if (!show) prefs(c).edit().remove("before").commit();
-            done(s);
+    private void work() {
+        SharedPreferences p = prefs(c);
+        int id = p.getInt("id", 0);
+        String said;
+        try {
+            if (show) {
+                JSONObject r = MilesApi.watch(c, "face_show", null, "id", "" + id);
+                // Kept apart as last, for when the watch already shows the keypad and does not say what was there.
+                int before = r.getInt("before");
+                if (!r.optBoolean("gone") && before == id) before = p.getInt("last", 0);
+                p.edit().putInt("before", before).putInt("last", before).commit();
+                if (r.optBoolean("gone")) {
+                    id = MilesApi.watch(c, "face_add", file()).getInt("id");
+                    p.edit().putInt("id", id).commit();
+                    MilesApi.watch(c, "face_show", null, "id", "" + id);
+                }
+            } else {
+                MilesApi.watch(c, "face_show", null, "id", "" + p.getInt("before", 0), "from", "" + id);
+                p.edit().remove("before").commit();
+            }
+            said = "ok";
+        } catch (Exception e) {
+            said = "failed: " + e.getMessage();
+            if (show) p.edit().remove("before").commit();
         }
+        String s = said;
+        main.post(() -> done(s));
     }
-    /** Kept apart as last, for when the watch already shows the keypad and does not say what was there. */
-    private static void before(int id) { prefs(c).edit().putInt("before", id).putInt("last", id).commit(); }
 
-    @Override public void failed(String why) { missed++; done("failed: " + why); }
-
-    private void send() {
-        new Thread(() -> { // reCMF may not read our files
-            String to = "/data/data/dev.recmf.debug/cache/keypad.bin";
-            try (InputStream in = c.getResources().openRawResource(c.getResources().getIdentifier("keypad", "raw", c.getPackageName()))) {
-                File f = new File(c.getFilesDir(), "keypad.bin");
-                Files.copy(in, f.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                AdbShell.run("cp '" + f + "' " + to + " && chown $(stat -c %U:%G /data/data/dev.recmf.debug/cache) " + to);
-            } catch (Exception e) { Log.w("KeypadFace", e); }
-            main.post(() -> link.send(WatchLink.ADD, 0, 0, to));
-        }).start();
+    private File file() throws IOException {
+        File f = new File(c.getFilesDir(), "keypad.bin");
+        try (InputStream in = c.getResources().openRawResource(c.getResources().getIdentifier("keypad", "raw", c.getPackageName()))) {
+            Files.copy(in, f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        return f;
     }
 
     private void done(String s) {
         Log.w("KeypadFace", (show ? "keypad: " : "back: ") + s);
-        link.leave();
+        if (!s.equals("ok")) missed++;
         current = null;
         if (want != show) go();
     }

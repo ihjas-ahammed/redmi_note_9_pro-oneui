@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.hotspot" android:versionCode="28" android:versionName="3.3">
+ <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+ <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+ <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.MANAGE_ONGOING_CALLS"/>
+ <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL"/>
+ <uses-permission android:name="android.permission.WAKE_LOCK"/>
+ <queries><package android:name="ai.meta.miles"/></queries>
+ <application android:label="Call Toggles" android:allowBackup="false">
+  <activity android:name=".Allow" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+  <service android:name=".PresenterService" android:exported="false" android:foregroundServiceType="phoneCall"/>
+  <service android:name=".MusicService" android:exported="false" android:foregroundServiceType="phoneCall|microphone"/>
+  <service android:name="dev.local.watchrecorder.LocalLink" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE" android:exported="true">
+   <intent-filter><action android:name="android.telecom.ConnectionService"/></intent-filter>
+  </service>
+  <service android:name=".CallRoutes" android:permission="android.permission.BIND_INCALL_SERVICE" android:exported="true">
+   <intent-filter><action android:name="android.telecom.InCallService"/></intent-filter>
+   <meta-data android:name="android.telecom.INCLUDE_SELF_MANAGED_CALLS" android:value="true"/>
+  </service>
+  <provider android:name=".ShortcutStatus" android:permission="android.permission.READ_PRIVILEGED_PHONE_STATE" android:exported="true" android:authorities="dev.local.hotspot.shortcuts"/>
+  <service android:name=".Redirect" android:permission="android.permission.BIND_CALL_REDIRECTION_SERVICE" android:exported="true">
+   <intent-filter><action android:name="android.telecom.CallRedirectionService"/></intent-filter>
+  </service>
+ </application>
+</manifest>

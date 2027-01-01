@@ -1,5 +1,6 @@
 package dev.local.macros;
 
+import ai.meta.miles.api.MilesApi;
 import android.app.*;
 import android.content.*;
 import android.database.Cursor;
@@ -16,11 +17,11 @@ import java.nio.file.Files;
  * 6, 8) shows a part of it larger, by its place on the dial pad: 7715 the middle of the newest, 7722 the top of the second.
  * 770 takes it off the watch. All use one place on the watch, found by the id of the face put there last.
  */
-public final class PhotoFace extends Service implements LinkClient.Listener {
+public final class PhotoFace extends Service {
     static final int CLEAR = -1;
     private static final int NONE = -2;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private LinkClient link;
+    private boolean busy;
     private int want = NONE;    // asked for while busy: only the latest counts
     private int wantCut;
     private String picture;     // which one and which part
@@ -33,7 +34,7 @@ public final class PhotoFace extends Service implements LinkClient.Listener {
         startForeground(51, note("Watch photo", "Working").setOngoing(true).build());
         want = i == null ? NONE : i.getIntExtra("n", 0);
         wantCut = i == null ? 0 : i.getIntExtra("cut", 0);
-        if (link == null) next();
+        if (!busy) next();
         return START_NOT_STICKY;
     }
     private Notification.Builder note(String title, String text) {
@@ -52,6 +53,7 @@ public final class PhotoFace extends Service implements LinkClient.Listener {
         int n = want, cut = wantCut;
         want = NONE;
         clearing = n == CLEAR;
+        busy = true;
         new Thread(() -> {
             try {
                 File f = new File(getFilesDir(), "photo.bin");
@@ -67,17 +69,17 @@ public final class PhotoFace extends Service implements LinkClient.Listener {
                         Log.w("PhotoFace", "face of " + face.length + " bytes in " + (SystemClock.elapsedRealtime() - began) + " ms");
                     }
                 }
-                boolean unchanged = same;
-                main.post(() -> {
-                    link = new LinkClient(this, this);
-                    path = f.getPath();
-                    this.unchanged = unchanged;
-                });
-            } catch (Exception e) { Log.w("PhotoFace", e); main.post(() -> failed(e instanceof SecurityException ? "Allow photos for Tap Macros" : e.getMessage())); }
+                int id = prefs(this).getInt("id", 0), now = 0;
+                if (clearing) MilesApi.watch(this, "face_remove", null, "id", "" + id);
+                else {
+                    if (!same) main.post(() -> tell("Photo is on its way", "It appears by itself in a few seconds"));
+                    now = MilesApi.watch(this, "face_put", f, "id", "" + id, "unchanged", "" + same).getInt("id");
+                }
+                String done = "ok " + now;
+                main.post(() -> finish(done));
+            } catch (Exception e) { Log.w("PhotoFace", e); main.post(() -> finish("failed: " + (e instanceof SecurityException ? "Allow photos for Tap Macros" : e.getMessage()))); }
         }, "photo").start();
     }
-    private String path;
-    private boolean unchanged;
 
     private long find(int n) {
         Bundle q = new Bundle();
@@ -110,20 +112,6 @@ public final class PhotoFace extends Service implements LinkClient.Listener {
         return solid;
     }
 
-    @Override public void ready() {
-        int id = prefs(this).getInt("id", 0);
-        if (clearing) { link.send(WatchLink.REMOVE, id, 0, null); return; }
-        if (!unchanged) tell("Photo is on its way", "It appears by itself in a few seconds");
-        new Thread(() -> { // reCMF may not read our files
-            String to = "/data/data/dev.recmf.debug/cache/photo.bin";
-            try { AdbShell.run("cp '" + path + "' " + to + " && chown $(stat -c %U:%G /data/data/dev.recmf.debug/cache) " + to); }
-            catch (Exception e) { Log.w("PhotoFace", e); }
-            main.post(() -> { if (link != null) link.send(WatchLink.PUT, id, unchanged ? 1 : 0, to); });
-        }).start();
-    }
-    @Override public void failed(String why) { finish("failed: " + why); }
-    @Override public void text(String s) { finish(s); }
-
     private void finish(String s) {
         Log.w("PhotoFace", s);
         if (s.startsWith("ok ")) prefs(this).edit().putInt("id", Integer.parseInt(s.substring(3))).putString("shown", clearing ? "" : picture).commit();
@@ -131,9 +119,7 @@ public final class PhotoFace extends Service implements LinkClient.Listener {
             prefs(this).edit().putString("shown", "").commit();
             tell(clearing ? "Photo not removed" : "Photo not sent", s.replaceFirst("^failed: ", ""));
         }
-        if (link != null) link.leave();
-        link = null;
+        busy = false;
         next();
     }
-    @Override public void onDestroy() { if (link != null) link.leave(); super.onDestroy(); }
 }

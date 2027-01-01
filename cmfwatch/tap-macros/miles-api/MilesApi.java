@@ -9,7 +9,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
 import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -113,6 +116,146 @@ public final class MilesApi {
         context.getContentResolver()
                 .registerContentObserver(Uri.withAppendedPath(ROOT, "timer"), false, observer);
         return observer; // End it with getContentResolver().unregisterContentObserver(observer).
+    }
+
+    /**
+     * A command for the watch, straight to it: {@code watch(context, "face_show", null, "id", "3")}.
+     * The commands are in the guide under "Watch". {@code file} is the face for face_add and face_put,
+     * else null. Not on the main thread. Since API 2 (Miles build 2127010104).
+     */
+    public static JSONObject watch(Context context, String op, File file, String... namesAndValues)
+            throws MilesException {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            throw new IllegalStateException("MilesApi.watch on the main thread");
+        }
+        Bundle args = new Bundle();
+        for (int i = 0; i + 1 < namesAndValues.length; i += 2) {
+            args.putString(namesAndValues[i], namesAndValues[i + 1]);
+        }
+        Bundle all = new Bundle();
+        all.putString("op", op);
+        all.putBundle("args", args);
+        ParcelFileDescriptor fd = null;
+        try {
+            if (file != null) {
+                fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                all.putParcelable("file", fd);
+            }
+            Bundle b = call(context, "watch", all);
+            String error = b.getString("error");
+            if (error != null) throw new MilesException(error, null);
+            return new JSONObject(b.getString("json", "{}"));
+        } catch (IOException e) {
+            throw new MilesException("the file could not be read: " + e.getMessage(), e);
+        } catch (JSONException e) {
+            throw new MilesException("Miles gave no JSON", e);
+        } finally {
+            if (fd != null) {
+                try {
+                    fd.close();
+                } catch (IOException ignored) {
+                    // Nothing is left to do with it.
+                }
+            }
+        }
+    }
+
+    /** Calls {@code changed} on the main thread whenever the state of the watch changes. Since API 2. */
+    public static ContentObserver watchWatch(Context context, final Runnable changed) {
+        ContentObserver observer =
+                new ContentObserver(new Handler(Looper.getMainLooper())) {
+                    @Override
+                    public void onChange(boolean self) {
+                        changed.run();
+                    }
+                };
+        context.getContentResolver()
+                .registerContentObserver(Uri.withAppendedPath(ROOT, "watch"), false, observer);
+        return observer; // End it with getContentResolver().unregisterContentObserver(observer).
+    }
+
+    /**
+     * The keys and the crown of the watch, until {@link WatchSession#close}, at most 16 minutes. One
+     * app at a time. Not on the main thread. Since API 2.
+     */
+    public static WatchSession watchKeys(Context context, WatchListener listener) throws MilesException {
+        return new WatchSession(context, "keys", listener);
+    }
+
+    /**
+     * Moves a face that draws the weather: change a copy of {@link WatchSession#base} and give it to
+     * {@link WatchSession#show}, as often as you like; what the watch has no time for is skipped.
+     * Closing brings the real weather back. Not on the main thread. Since API 2.
+     */
+    public static WatchSession watchDial(Context context, WatchListener listener) throws MilesException {
+        return new WatchSession(context, "dial", listener);
+    }
+
+    /** All calls come on the main thread. */
+    public interface WatchListener {
+        void onStarted();
+
+        /** Only for {@link #watchKeys}. */
+        void onKey(int code);
+
+        /** It is over, also when nobody closed it: {@code why} says what happened. */
+        void onEnded(String why);
+    }
+
+    /** An open line to the watch. Miles ends it when this app dies or the watch disconnects. */
+    public static final class WatchSession {
+        /** For the dial: the 199 bytes of the weather as the watch has it now. Else null. */
+        public final byte[] base;
+
+        private final Messenger miles;
+
+        WatchSession(Context context, String kind, final WatchListener listener) throws MilesException {
+            Messenger mine =
+                    new Messenger(
+                            new Handler(Looper.getMainLooper()) {
+                                private boolean over;
+
+                                @Override
+                                public void handleMessage(Message m) {
+                                    if (over) return;
+                                    if (m.what == 1) listener.onStarted();
+                                    if (m.what == 2) listener.onKey(m.arg1);
+                                    if (m.what == 0) {
+                                        over = true;
+                                        listener.onEnded(m.getData().getString("text", ""));
+                                    }
+                                }
+                            });
+            Bundle b = new Bundle();
+            b.putString("kind", kind);
+            b.putBinder("client", mine.getBinder());
+            b = call(context, "watch_session", b);
+            String error = b.getString("error");
+            if (error != null) throw new MilesException(error, null);
+            miles = new Messenger(b.getBinder("session"));
+            base = b.getByteArray("base");
+        }
+
+        /** The next picture for the dial, 199 bytes. Any thread. */
+        public void show(byte[] weather) {
+            Bundle b = new Bundle();
+            b.putByteArray("data", weather);
+            send(1, b);
+        }
+
+        public void close() {
+            send(2, null);
+        }
+
+        private void send(int what, Bundle data) {
+            Message m = Message.obtain(null, what);
+            if (data != null) m.setData(data);
+            try {
+                miles.send(m);
+            } catch (RemoteException ignored) {
+                // Miles is gone, and the session with it.
+            }
+        }
     }
 
     public interface Callback {

@@ -1,5 +1,6 @@
 package dev.local.macros;
 
+import ai.meta.miles.api.MilesApi;
 import android.app.*;
 import android.content.*;
 import android.graphics.Rect;
@@ -9,21 +10,22 @@ import android.view.WindowManager;
 import java.io.File;
 import java.util.LinkedHashSet;
 
-/** Test is a short session; Run stays on until stopped or toggled by dialling 9. Only the paired reCMF process receives the reply capability. */
+/** Test is a short session; Run stays on until stopped or toggled by dialling 9. The keys come from Miles, which holds the watch. */
 public final class WatchKeys extends Service {
-    private static final String REMOTE = "dev.recmf.debug", CHANNEL = "watch_keys";
+    private static final String CHANNEL = "watch_keys";
     static WatchKeys active;
     static Runnable listener;
     static String status = "Ready to test", last = "No keys received yet";
     static final LinkedHashSet<Integer> seen = new LinkedHashSet<>();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Messenger peer = new Messenger(new Handler(Looper.getMainLooper(), this::receive));
-    private final Runnable timeout = () -> lost("No response. Check reCMF is connected.");
+    private final Runnable timeout = () -> lost("No response. Check the watch in Miles.");
     private final Runnable connect = this::connect;
-    // Each reCMF stream ends after about 16 minutes, so ask for a new one before that.
-    private final Runnable renew = () -> { control(false); again(5000); };
+    // Miles ends a session after 16 minutes, so ask for a new one before that.
+    private final Runnable renew = () -> { hangUp(); again(5000); };
     private boolean renewing, announced;
-    private int remoteUid, count;
+    private int count;
+    private volatile int line; // which session counts
+    private MilesApi.WatchSession keys;
     private boolean run, ready, busy;
     private volatile boolean closed;
     private long lastAction, deadline;
@@ -42,10 +44,28 @@ public final class WatchKeys extends Service {
         status = text;
         if (listener != null) listener.run();
     }
-    private void control(boolean start) {
-        Intent cmd = new Intent(REMOTE + ".CROWN").setPackage(REMOTE)
-                .putExtra("peer", peer).putExtra("start", start);
-        sendBroadcast(cmd, null, BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+    /** Opens a new line to the keys of the watch in Miles. What an older one still says does not count. */
+    private void listen() {
+        int mine = ++line;
+        new Thread(() -> {
+            try {
+                MilesApi.WatchSession s = MilesApi.watchKeys(this, new MilesApi.WatchListener() {
+                    private boolean mine() { return !closed && active == WatchKeys.this && mine == line; }
+                    @Override public void onStarted() { if (mine()) started(); }
+                    @Override public void onKey(int code) { if (mine() && ready) key(code); }
+                    @Override public void onEnded(String why) { if (mine()) lost(why); }
+                });
+                synchronized (crown) { if (!closed && mine == line) { keys = s; return; } }
+                s.close(); // not wanted any more
+            } catch (MilesApi.MilesException e) { main.post(() -> { if (!closed && mine == line) lost(String.valueOf(e.getMessage())); }); }
+        }, "watch keys").start();
+    }
+    private void hangUp() {
+        synchronized (crown) {
+            line++;
+            if (keys != null) keys.close();
+            keys = null;
+        }
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -103,12 +123,9 @@ public final class WatchKeys extends Service {
         if (run) getSystemService(NotificationManager.class).cancel(48);
         startForeground(47, notice());
         if (special) { modeOnly = true; opened = i.getStringExtra("go"); startMode(i.getAction()); }
-        try {
-            remoteUid = getPackageManager().getPackageUid(REMOTE, 0);
-            deadline = run ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + 120000L;
-            if (!run) main.postDelayed(() -> finish("Session ended"), 120000L);
-            connect();
-        } catch (Exception e) { finish("Check the patched reCMF installation"); }
+        deadline = run ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + 120000L;
+        if (!run) main.postDelayed(() -> finish("Session ended"), 120000L);
+        connect();
         return START_NOT_STICKY;
     }
 
@@ -129,10 +146,10 @@ public final class WatchKeys extends Service {
         if (closed) return;
         renewing = false;
         ready = false;
-        update("Connecting through reCMF…");
+        update("Connecting through Miles…");
         main.removeCallbacks(timeout);
         main.postDelayed(timeout, 15000);
-        control(true);
+        listen();
     }
 
     private void again(long delay) {
@@ -148,8 +165,8 @@ public final class WatchKeys extends Service {
     private void lost(String message) {
         if (!run) { finish(message); return; }
         update(message + " · retrying");
-        control(false);
-        again(30000);
+        hangUp();
+        again(message.startsWith("Someone") ? 2500 : 30000); // Miles needs a moment to end the session before
     }
 
     private void offNotice() {
@@ -162,7 +179,7 @@ public final class WatchKeys extends Service {
                 .setContentIntent(show).build());
     }
 
-    // reCMF skips ongoing notifications, so the watch gets its own short plain one.
+    // Miles skips ongoing notifications, so the watch gets its own short plain one.
     private void ping(boolean on) { ping(on, false); }
 
     private void ping(boolean on, boolean again) {
@@ -190,7 +207,7 @@ public final class WatchKeys extends Service {
         main.removeCallbacksAndMessages(null);
         if (active == this) {
             active = null;
-            try { control(false); } catch (RuntimeException ignored) {}
+            hangUp();
             update(message);
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -201,22 +218,16 @@ public final class WatchKeys extends Service {
         super.onDestroy();
     }
 
-    private boolean receive(Message m) {
-        if (closed || active != this || m.sendingUid != remoteUid) return true;
-        if (SystemClock.elapsedRealtime() >= deadline) { finish("Session ended"); return true; }
-        if (m.what == 0 && !renewing) lost(m.getData().getString("status", "Stopped"));
-        if (m.what == 1 && !renewing) {
-            main.removeCallbacks(timeout);
-            ready = true;
-            if (run) {
-                main.removeCallbacks(renew);
-                main.postDelayed(renew, 14 * 60000L);
-                if (!announced) { announced = true; buzz(true); if (mode == null) ping(true); }
-            }
-            update(run ? "Listening · mappings on" : "Listening · test only");
+    private void started() {
+        if (SystemClock.elapsedRealtime() >= deadline) { finish("Session ended"); return; }
+        main.removeCallbacks(timeout);
+        ready = true;
+        if (run) {
+            main.removeCallbacks(renew);
+            main.postDelayed(renew, 14 * 60000L);
+            if (!announced) { announced = true; buzz(true); if (mode == null) ping(true); }
         }
-        if (m.what == 2 && ready) key(m.arg1);
-        return true;
+        update(run ? "Listening · mappings on" : "Listening · test only");
     }
 
     private void key(int code) {
