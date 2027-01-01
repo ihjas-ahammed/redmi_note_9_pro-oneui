@@ -246,7 +246,7 @@ The user moves the watch from the patched reCMF to their own app Miles (`ai.meta
 Asked for by the user: at 8, 10, 12, 14, 16, 18, 20 and 22 h a message on the watch on which the crown sets the glasses, and a long press saves them in Miles ("so we can be accurate and I can answer from the watch"). Not like the plain reminders of Arcane or of the watch itself; the watch's own one (`drink`) is off and stays off.
 
 - `WaterAlarm` sets one exact alarm at a time, and again after a restart (after the first unlock), an update or a changed clock. `Water` holds the times and the card's words, without Android (`tests/WaterTest`). `WaterMode` is the crown mode.
-- It starts at 1 glass, 0 to 12. Hold = `health water +N` through the Miles API, once per reminder. 2 clicks leave without saving. Without an answer the card says to look first, so nothing is added twice.
+- It starts at 1 glass, 0 to 12. Hold = `health water +N` through the Miles API, once per reminder. Miles then checks the step of the linked daily task by itself (Miles 2127010108; Health > water row) and the card names it. 2 clicks leave without saving. Without an answer the card says to look first, so nothing is added twice.
 - **The crown belongs to the reminder for 2 minutes, then 45 s after each key**, and then goes back to the watch without a word: the user does not want notifications while in the watch's menus. Too late: dial 664.
 - During a call, a macro, another mode, or with the watch away, it comes again after 10 minutes. It does not buzz the phone.
 - Switch: Keys tab, "Water reminders". Test hook (root): `-a water`, then `-a key --ei code 30` and `268435457` (hold). It writes real glasses: take them back with `miles health water -N`.

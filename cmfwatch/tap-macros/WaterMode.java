@@ -5,7 +5,6 @@ import android.content.Context;
 import android.media.AudioManager;
 import android.os.*;
 import android.util.Log;
-import org.json.JSONObject;
 
 /** A water reminder, or dial 664: turn sets the glasses, holding the crown adds them in Miles. It ends by itself, so that the crown is soon the watch's own again. */
 final class WaterMode implements WatchMode {
@@ -94,24 +93,27 @@ final class WaterMode implements WatchMode {
         endIn(60000);
         new Thread(() -> {
             int total = -1;
-            String no = null;
+            String no = null, step = null;
             boolean unsure = false;
             try {
                 MilesApi.Result r = MilesApi.run(c, "health", "water", "+" + n);
-                if (r.ok()) total = r.json().optInt("water_glasses", -1); else no = r.error();
+                if (r.ok()) {
+                    total = r.json().optInt("water_glasses", -1);
+                    step = r.json().optString("checked", null); // the step of the task linked to water in Miles
+                } else no = r.error();
             } catch (Exception e) { unsure = true; }
             int now = total;
-            String why = no;
+            String why = no, checked = step;
             boolean open = unsure;
-            main.post(() -> answered(n, now, why, open));
+            main.post(() -> answered(n, now, checked, why, open));
         }, "water").start();
         return false; // the answer ends it
     }
 
-    private void answered(int n, int total, String why, boolean unsure) {
+    private void answered(int n, int total, String checked, String why, boolean unsure) {
         if (closed) return;
         if (unsure) bye("Not sure it is saved", "Look in Miles before you add it again");
-        else if (why == null) bye("Saved: " + Water.count(n), total < 0 ? "In Miles" : "Today: " + total);
+        else if (why == null) bye("Saved: " + Water.count(n), Water.saved(total, checked));
         else {
             Log.w("WaterMode", "not saved");
             water.failed();

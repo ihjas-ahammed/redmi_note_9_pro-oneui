@@ -43,6 +43,9 @@ public class WaterTest {
         is(w.glasses(), 2);
         w.failed();
         is(w.save(), 2);
+        is(Water.saved(5, null), "Today: 5");
+        is(Water.saved(5, "NOON"), "Today: 5. NOON checked");
+        is(Water.saved(-1, ""), "In Miles");
         System.out.println("Water tests passed");
     }
 }

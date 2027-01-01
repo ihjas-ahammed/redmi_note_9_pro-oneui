@@ -43,6 +43,9 @@ final class Water {
     void failed() { saving = false; }
 
     static String count(int n) { return n + (n == 1 ? " glass" : " glasses"); }
+    static String saved(int total, String checked) {
+        return (total < 0 ? "In Miles" : "Today: " + total) + (checked == null || checked.isEmpty() ? "" : ". " + (checked.length() > 30 ? checked.substring(0, 29) + "…" : checked) + " checked");
+    }
     String title() { return "Water: " + count(glasses); }
     String text() { return "Turn to change, hold to save" + (today < 0 ? "" : ". Today: " + today); }
 }
