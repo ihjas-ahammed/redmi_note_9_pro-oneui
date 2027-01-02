@@ -245,13 +245,14 @@ The user moves the watch from the patched reCMF to their own app Miles (`ai.meta
 
 Asked for: "whenever I play music in Spotify without headphone or a bluetooth headset, give me a confirmation". `MusicBridge` pauses Spotify when it starts on the phone speaker; `SpeakerAsk` shows a card (notification with "Play" when locked or dark; local only, so not on the watch). Rule in `SpeakerCheck` (`tests/SpeakerTest`): headphones or a Bluetooth speaker never ask; a pause up to 2 minutes does not ask again. No question during a call (so not for 661/dial 1), at volume 0, for Spotify Connect elsewhere, or when it was playing already as the service started. Switch: Keys tab, "Ask before the speaker". Installed 2 Jan 08:05; **not yet tried with real playback**.
 
-## Water reminders: 664 (Tap Macros 8.6.1, 1 Jan 2027)
+## Water reminders: 664 (Tap Macros 8.8, 2 Jan 2027)
 
 Asked for by the user: at 8, 10, 12, 14, 16, 18, 20 and 22 h a message on the watch on which the crown sets the glasses, and a long press saves them in Miles ("so we can be accurate and I can answer from the watch"). Not like the plain reminders of Arcane or of the watch itself; the watch's own one (`drink`) is off and stays off.
 
 - `WaterAlarm` sets one exact alarm at a time, and again after a restart (after the first unlock), an update or a changed clock. `Water` holds the times and the card's words, without Android (`tests/WaterTest`). `WaterMode` is the crown mode.
 - It starts at 1 glass, 0 to 12. Hold = `health water +N` through the Miles API, once per reminder. Miles then checks the step of the linked daily task by itself (Miles 2127010108; Health > water row) and the card names it. 2 clicks leave without saving. Without an answer the card says to look first, so nothing is added twice.
 - **The crown belongs to the reminder for 2 minutes, then 45 s after each key**, and then goes back to the watch without a word: the user does not want notifications while in the watch's menus. Too late: dial 664.
+- **Nobody answers** (not saved, not left with 2 clicks; 2 Jan 2027, asked for by the user): the card comes again 5 minutes after the one before, up to 5 times (`Water.repeat`). Not when glasses were added in Miles or with 664 meanwhile. The count travels in the alarm's own extras.
 - During a call, a macro, another mode, or with the watch away, it comes again after 10 minutes. It does not buzz the phone.
 - **Checked on the phone (1 Jan, 23:05), keys by test hook:** start from the alarm's receiver, the card and both turns confirmed by the watch (`miles watch log`), hold saved the glasses and checked the step, `664` taken, next exact alarm 08:00. Not yet: a real reminder on time, and the crown in the user's hand.
 - In 8.6 the card never showed the total or the checked step: the values of a Miles answer are in `Result.object()` (its `data`), not in `json()`.

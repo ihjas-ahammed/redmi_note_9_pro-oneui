@@ -7,7 +7,8 @@ DIM=${DIM:-26} EVERY=${EVERY:-20} DIR=${DIR:-/data/cool-mode}
 CPU=${CPU:-/sys/devices/system/cpu} LIT=${LIT:-/sys/class/backlight/panel0-backlight/brightness}
 TEMP=${TEMP:-/sys/class/power_supply/battery/temp}
 SET=${SET:-"timeout 5 settings"} OFFPROP=${OFFPROP:-"getprop persist.coolmode.off"}
-NOTE=${NOTE:-"timeout 5 cmd notification post -t"}
+# The notification with the off buttons is Tap Macros' (CoolNote). It writes DIR/pause and wakes this script with USR1.
+NOTE=${NOTE:-"timeout 5 am broadcast -f 0x10000020 -n dev.local.macros/.CoolNote --es state"}
 say() { log -t cool-mode "$1" 2>/dev/null; }
 # Fault taps in the last $1 seconds, from the log of the touch driver.
 kernel() {
@@ -16,6 +17,7 @@ kernel() {
 }
 COUNT=${COUNT:-kernel}
 day() { h=$($HOUR); h=${h#0}; num "$h" && [ $h -ge $FROM ] && [ $h -lt $TO ]; }
+paused() { u=0; [ -f $DIR/pause ] && read -r u < $DIR/pause; num "$u" && [ $(date +%s) -lt $u ]; }
 num() { case $1 in ''|*[!0-9]*) return 1;; esac; }
 
 caps() {  # $1 = slow: about 70% and 55%; else what the CPU can do
@@ -37,7 +39,7 @@ begin() {
     $SET put system screen_brightness $DIM
   fi
   caps slow; on=1
-  say "on: $n fault taps"; note on; $NOTE "Cooling down" cool-mode "Fault taps on the screen: 10% bright and a slower CPU until they stop" >/dev/null 2>&1
+  say "on: $n fault taps"; note on; $NOTE on >/dev/null 2>&1
 }
 finish() {
   read -r b m < $DIR/state
@@ -46,7 +48,7 @@ finish() {
   [ "$b" != 0 ] && [ "$now" = $DIM ] && $SET put system screen_brightness $b   # not touched by the user
   $SET put system screen_brightness_mode 1    # the user wants adaptive brightness whenever all is well
   rm -f $DIR/state; on=0
-  say "off"; note off; $NOTE "Screen is fine again" cool-mode "Brightness is adaptive, CPU at full speed" >/dev/null 2>&1
+  say "off"; note ${1:-off}; $NOTE off >/dev/null 2>&1
 }
 
 note() {  # time, what, fault taps, battery: to find better limits. No positions.
@@ -55,11 +57,14 @@ note() {  # time, what, fault taps, battery: to find better limits. No positions
 }
 
 mkdir -p $DIR; chmod 700 $DIR; on=0 n=0 calm=0 was=0
-[ -f $DIR/state ] && on=1                     # it ended while on: go on until all is well
+[ -f $DIR/state ] && on=1 && $NOTE on >/dev/null 2>&1   # it ended while on: go on until all is well
+echo $$ > $DIR/pid
+trap : USR1                                   # only ends the wait below
 trap '[ $on = 1 ] && finish; exit 0' TERM INT HUP
 while :; do
   read -r lit < $LIT
   if [ "$($OFFPROP)" = 1 ] || ! day; then [ $on = 1 ] && finish
+  elif paused; then [ $on = 1 ] && finish by-hand; was=0   # the user sees that the screen is fine
   elif [ $on = 0 ]; then
     if [ "$lit" != 0 ]; then                  # nobody touches a dark screen
       n=$($COUNT 120); num "$n" || n=0

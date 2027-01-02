@@ -7,6 +7,8 @@ final class Water {
     static final int[] HOURS = {8, 10, 12, 14, 16, 18, 20, 22};
     static final int MOST = 12;
     static final long AGAIN = 10 * 60000L;
+    static final int REPEATS = 5;
+    static final long REPEAT = 5 * 60000L;
 
     /** The next reminder after this moment, on the clock of that time zone. */
     static long next(long now, TimeZone zone) {
@@ -24,6 +26,11 @@ final class Water {
 
     /** The watch was busy or away: soon again, unless the next one comes first. */
     static long later(long now, TimeZone zone) { return Math.min(now + AGAIN, next(now, zone)); }
+
+    /** Nobody answered the card that came at shown: the next time, or 0 after the reminder and its REPEATS. asked: cards so far. */
+    static long repeat(long shown, long now, TimeZone zone, int asked) {
+        return asked > REPEATS ? 0 : Math.min(Math.max(shown + REPEAT, now + 60000L), next(now, zone));
+    }
 
     private int glasses = 1, today = -1; // today: in Miles already, -1 when not known
     private boolean saving;

@@ -11,9 +11,13 @@ temperature: the screen gets hot, not the battery.
 | **Off** | 4 or fewer in 3 minutes, after at least 3 minutes |
 | **Never** | from 18 h to 10 h |
 
-On: brightness 26 of 255 (10%), automatic brightness off, CPU at most 1.25 / 1.27 GHz instead of 1.80 / 2.32, and a notification. Off: everything as before,
+On: brightness 26 of 255 (10%), automatic brightness off, CPU at most 1.25 / 1.27 GHz instead of 1.80 / 2.32, and a notification for as long as it is on. Off: everything as before,
 and adaptive brightness on, also if it was off (the user's wish). Brightness that the user changes meanwhile stays and is not put back. A lower CPU limit of
 thermal-engine is not lifted while it is on. `/data/cool-mode/state` exists while it is on, so a restart in between goes on or puts everything back.
+
+**Off by hand** (asked for by the user, 2 Jan 2027): the notification has "Off for an hour" and "Off for today", for when the screen is seen to be fine. It is Tap Macros'
+(8.8, `CoolNote`): the script starts it with a broadcast; a button writes the end time to `/data/cool-mode/pause` and wakes the script (`USR1`, its number is in `pid`), so
+everything is back at once. The log says `by-hand`: each one is a case where the fault taps were wrong, good for finding better limits.
 
 **Not proven:** 1 Jan 2027, 21 fault taps around 15:12 when the user reported the fault, but also 30 around 15:45, when they said that it was fine.
 `/data/cool-mode/log` (time, event, fault taps, battery in 0.1 °C; no positions) is for finding better limits: compare it with what the user reports.

@@ -6,9 +6,9 @@ cat > $w/set <<'X'
 #!/bin/sh
 d=$(dirname "$0"); [ $1 = get ] && cat $d/$3 || echo $4 > $d/$3
 X
-printf '#!/bin/sh\ncat %s/off\n' $w > $w/off.sh; printf '#!/bin/sh\ncat %s/n\n' $w > $w/count; printf '#!/bin/sh\ncat %s/h\n' $w > $w/hour; echo 12 > $w/h; chmod +x $w/set $w/off.sh $w/count $w/hour
+printf '#!/bin/sh\ncat %s/off\n' $w > $w/off.sh; printf '#!/bin/sh\ncat %s/n\n' $w > $w/count; printf '#!/bin/sh\ncat %s/h\n' $w > $w/hour; echo 12 > $w/h; printf '#!/bin/sh\necho $1 >> %s/said\n' $w > $w/say; chmod +x $w/say $w/set $w/off.sh $w/count $w/hour
 echo 0 > $w/off; echo 102 > $w/screen_brightness; echo 1 > $w/screen_brightness_mode; echo 365 > $w/t; echo 600 > $w/lit; echo 0 > $w/n
-run() { DIR=$w/state TEMP=$w/t LIT=$w/lit CPU=$w/cpu SET=$w/set COUNT=$w/count HOUR=$w/hour NOTE=true OFFPROP=$w/off.sh EVERY=0.02 sh cool-mode.sh 2>$w/err & p=$!; sleep 0.3; }
+run() { DIR=$w/state TEMP=$w/t LIT=$w/lit CPU=$w/cpu SET=$w/set COUNT=$w/count HOUR=$w/hour NOTE=$w/say OFFPROP=$w/off.sh EVERY=0.02 sh cool-mode.sh 2>$w/err & p=$!; sleep 0.3; }
 is() { got="$(cat $w/screen_brightness) $(cat $w/screen_brightness_mode) $(cat $w/cpu/cpu0/cpufreq/scaling_max_freq) $(cat $w/cpu/cpu6/cpufreq/scaling_max_freq)"
   [ "$got" = "$2" ] && echo "ok   $1" || { echo "FAIL $1: $got, not $2"; bad=1; }; }
 n() { echo $1 > $w/n; sleep 0.7; }
@@ -32,6 +32,10 @@ for h in 22 03 09 18; do echo $h > $w/h; n 20; is "never at $h h" "$N"; done
 echo 10 > $w/h; sleep 0.3; is "by day it does" "$C"; echo 18 > $w/h; sleep 0.3; is "on when the evening comes: off" "$N"; echo 17 > $w/h; echo 0 > $w/n; sleep 0.3
 n 20; n junk; is "a bad count changes nothing" "$C"
 kill $p; sleep 0.4; is "stopped: back to normal" "$N"
+run; n 20; was=$(tail -n1 $w/said); echo $(($(date +%s)+3)) > $w/state/pause; kill -USR1 $p; sleep 0.3; is "turned off by hand" "$N"
+[ "$was $(tail -n1 $w/said)" = "on off" ] && grep -q " by-hand 20 " $w/state/log && echo "ok   the notification comes and goes" || { echo "FAIL notification: $was, $(tail -n1 $w/said)"; bad=1; }
+n 20; is "stays off for that time" "$N"; sleep 2.6; is "and can come again" "$C"; echo junk > $w/state/pause; n 20; is "a bad pause is none" "$C"; rm $w/state/pause
+kill $p; sleep 0.4
 echo junk > $w/n; run; is "a bad count does not start it" "$N"
 echo 20 > $w/screen_brightness; n 20; is "already darker: left" "20 1 1248000 1267200"; n 0; is "and after" "20 1 1804800 2323200"
 grep -q " on 20 365$" $w/state/log && ! grep -qE " (on|off) [0-9]{5}" $w/state/log && echo "ok   the log has the number of fault taps" || { echo "FAIL log"; bad=1; }

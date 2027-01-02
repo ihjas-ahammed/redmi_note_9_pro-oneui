@@ -6,13 +6,17 @@ import android.media.AudioManager;
 import android.os.*;
 import android.util.Log;
 
-/** A water reminder, or dial 664: turn sets the glasses, holding the crown adds them in Miles. It ends by itself, so that the crown is soon the watch's own again. */
+/** A water reminder, or dial 664: turn sets the glasses, holding the crown adds them in Miles. It ends by itself, so that the crown is soon the watch's own again.
+ *  A reminder that nobody answered (saved, or left with 2 clicks) comes again. */
 final class WaterMode implements WatchMode {
     private static final long CONNECT = 25000, FIRST = 2 * 60000L, AFTER_KEY = 45000;
     private final Context c;
     private final String channel;
     private final Runnable end;
     private final boolean due; // a reminder, not dialled
+    private final int times; // its cards before this one
+    private int had; // glasses in Miles at its first card, -1 when not known
+    private long shown;
     private final Water water = new Water();
     private final PowerManager.WakeLock awake;
     private final AudioManager audio;
@@ -20,10 +24,14 @@ final class WaterMode implements WatchMode {
     private WatchCard card;
     private boolean ready, asked, closed, done;
 
-    WaterMode(Context c, String channel, boolean due, Runnable end) {
+    /** opened: "due", the cards so far and the glasses at the first one; null when it was dialled. */
+    WaterMode(Context c, String channel, String opened, Runnable end) {
         this.c = c;
         this.channel = channel;
-        this.due = due;
+        String[] w = opened == null ? new String[0] : opened.split(" ");
+        due = w.length == 3;
+        times = due ? Integer.parseInt(w[1]) : 0;
+        had = due ? Integer.parseInt(w[2]) : -1;
         this.end = end;
         audio = c.getSystemService(AudioManager.class);
         awake = c.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tapmacros:water");
@@ -36,7 +44,14 @@ final class WaterMode implements WatchMode {
                 if (r.ok()) n = r.object().optInt("water_glasses", -1);
             } catch (Exception e) { Log.w("WaterMode", "no count"); }
             int today = n;
-            main.post(() -> { water.today(today); asked = true; first(); });
+            main.post(() -> {
+                if (closed) return;
+                if (due && card == null && had >= 0 && today > had) { done = true; end.run(); return; } // added in Miles meanwhile
+                if (had < 0) had = today;
+                water.today(today);
+                asked = true;
+                first();
+            });
         }, "water").start();
         main.postDelayed(() -> { asked = true; first(); }, 4000);
     }
@@ -47,11 +62,7 @@ final class WaterMode implements WatchMode {
         awake.acquire(ms + 5000);
     }
     private final Runnable over = this::over;
-    private void over() {
-        if (closed) return;
-        if (!ready && due) WaterAlarm.again(c); // the watch is away
-        end.run();
-    }
+    private void over() { if (!closed) end.run(); }
 
     /** The keys of the watch arrive: only now a card makes sense. */
     @Override public void ready() {
@@ -62,6 +73,7 @@ final class WaterMode implements WatchMode {
     }
     private void first() {
         if (!ready || !asked || closed || card != null) return;
+        shown = System.currentTimeMillis();
         card = new WatchCard(c, channel, water.title(), water.text());
     }
 
@@ -124,12 +136,17 @@ final class WaterMode implements WatchMode {
 
     private void bye(String title, String text) {
         done = true;
+        WaterAlarm.done(c);
         card.close(title, text);
         main.removeCallbacks(over);
         main.postDelayed(over, 300);
     }
 
     @Override public void close(boolean again) {
+        if (!closed && due && !done) {
+            if (card == null) WaterAlarm.again(c, times, had); // the watch is away
+            else WaterAlarm.unanswered(c, shown, times + 1, had);
+        }
         closed = true;
         main.removeCallbacksAndMessages(null);
         if (awake.isHeld()) awake.release();

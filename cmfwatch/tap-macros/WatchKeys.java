@@ -274,7 +274,7 @@ public final class WatchKeys extends Service {
         else if (name.equals("books")) mode = new BooksMode(this, CHANNEL, crown, () -> { if (mode instanceof BooksMode) endMode(false); });
         else if (name.equals("spotify")) mode = new SpotifyMode(this, CHANNEL, crown);
         else if (name.equals("miles")) mode = new MilesMode(this, CHANNEL, crown, () -> { if (mode instanceof MilesMode) endMode(false); });
-        else if (name.equals("water")) mode = new WaterMode(this, CHANNEL, "due".equals(opened), () -> { if (mode instanceof WaterMode) endMode(false); });
+        else if (name.equals("water")) mode = new WaterMode(this, CHANNEL, opened, () -> { if (mode instanceof WaterMode) endMode(false); });
         else if (name.equals("letter")) mode = new LetterMode(this, () -> { if (mode instanceof LetterMode) endMode(false); });
         else mode = new ScrollMode(this, CHANNEL, testApps, crown, opened);
         if (ready) mode.ready();

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="80" android:versionName="8.7">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.local.macros" android:versionCode="81" android:versionName="8.8">
  <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
@@ -54,6 +54,7 @@
   <service android:name=".Floater" android:exported="false"/>
   <receiver android:name=".Notify" android:exported="false"/>
   <receiver android:name=".SpeakerAsk" android:exported="false"/>
+  <receiver android:name=".CoolNote" android:exported="false"/>
   <receiver android:name=".WaterAlarm" android:exported="false">
    <intent-filter>
     <action android:name="android.intent.action.BOOT_COMPLETED"/>

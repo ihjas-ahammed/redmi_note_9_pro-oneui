@@ -57,7 +57,7 @@ final class Guide {
         row(crown, "44", MODE, "Read a book", "Your latest books from Play Books, three lines at a time.");
         row(crown, "661", MODE, "Spotify", "Turn to pick a playlist, click plays it on your earbuds, or on the watch without them. Then turning is the volume, click pauses, 2 clicks go back to the lists. Hold exits, the music stays.");
         row(crown, "11", MODE, "Miles", "Your running task, routine, projects, goals and money. Works with the screen off. Connect it once in the Keys tab.");
-        row(crown, "664", MODE, "Water", "Turn for the glasses, hold to save them in Miles, 2 clicks to leave. Comes by itself every 2 hours from 8 am to 10 pm; the switch is in the Keys tab.");
+        row(crown, "664", MODE, "Water", "Turn for the glasses, hold to save them in Miles, 2 clicks to leave. Comes by itself every 2 hours from 8 am to 10 pm, and again every 5 minutes, up to 5 times, until you answer; the switch is in the Keys tab.");
         LinearLayout photo = card("Photo on the watch", "Your gallery's pictures as watchface. They always use the same place.");
         row(photo, "77", MODE, "Newest picture", "It appears by itself after a few seconds.");
         row(photo, "771–779", MODE, "Pick one", "771 is the newest, 772 the one before it, and so on.");

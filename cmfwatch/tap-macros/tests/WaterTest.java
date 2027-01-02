@@ -20,6 +20,19 @@ public class WaterTest {
         is(next("2027-01-31T23:10"), "2027-02-01T08:00");
         is(later("2027-01-02T08:00"), "2027-01-02T08:10");
         is(later("2027-01-02T09:55"), "2027-01-02T10:00");
+        TimeZone zone = TimeZone.getTimeZone(ZONE);
+        long shown = at("2027-01-02T08:00");
+        // Nobody answers: every 5 minutes from card to card, 5 times.
+        List<String> asked = new ArrayList<>();
+        for (int n = 1; ; n++) {
+            long again = Water.repeat(shown, shown + 2 * 60000, zone, n);
+            if (again == 0) break;
+            asked.add(text(again).substring(11));
+            shown = again;
+        }
+        is(asked, List.of("08:05", "08:10", "08:15", "08:20", "08:25"));
+        is(text(Water.repeat(at("2027-01-02T08:00"), at("2027-01-02T08:07"), zone, 1)), "2027-01-02T08:08"); // keys were used for long
+        is(text(Water.repeat(at("2027-01-02T09:57"), at("2027-01-02T09:59"), zone, 2)), "2027-01-02T10:00");
         // A clock that goes forward an hour in the night: still 8 o'clock.
         TimeZone berlin = TimeZone.getTimeZone("Europe/Berlin");
         long eve = ZonedDateTime.of(2027, 3, 27, 23, 0, 0, 0, berlin.toZoneId()).toInstant().toEpochMilli();
