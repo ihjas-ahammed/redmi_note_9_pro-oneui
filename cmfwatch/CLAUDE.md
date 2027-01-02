@@ -241,6 +241,10 @@ The user moves the watch from the patched reCMF to their own app Miles (`ai.meta
 - **Back:** `miles watch off`, `pm enable dev.recmf.debug`, the three old APKs from the backup (`pm install -r -d`), notification access for reCMF.
 - Faces before the switch: 274, 418 (keypad), 408, 419 (on screen), 396, 416 (photo). The photo face gets a new id with every photo.
 
+## Ask before the speaker (Tap Macros 8.7, 2 Jan 2027)
+
+Asked for: "whenever I play music in Spotify without headphone or a bluetooth headset, give me a confirmation". `MusicBridge` pauses Spotify when it starts on the phone speaker; `SpeakerAsk` shows a card (notification with "Play" when locked or dark; local only, so not on the watch). Rule in `SpeakerCheck` (`tests/SpeakerTest`): headphones or a Bluetooth speaker never ask; a pause up to 2 minutes does not ask again. No question during a call (so not for 661/dial 1), at volume 0, for Spotify Connect elsewhere, or when it was playing already as the service started. Switch: Keys tab, "Ask before the speaker". Installed 2 Jan 08:05; **not yet tried with real playback**.
+
 ## Water reminders: 664 (Tap Macros 8.6.1, 1 Jan 2027)
 
 Asked for by the user: at 8, 10, 12, 14, 16, 18, 20 and 22 h a message on the watch on which the crown sets the glasses, and a long press saves them in Miles ("so we can be accurate and I can answer from the watch"). Not like the plain reminders of Arcane or of the watch itself; the watch's own one (`drink`) is off and stays off.

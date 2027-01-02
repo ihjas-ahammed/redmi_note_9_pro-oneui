@@ -25,10 +25,11 @@ public final class MusicBridge extends NotificationListenerService {
     private MediaSessionManager manager;
     private MediaController spotify;
     private long lastBump;
+    private final SpeakerCheck speaker = new SpeakerCheck();
 
     private final MediaController.Callback mirror = new MediaController.Callback() {
         @Override public void onMetadataChanged(MediaMetadata m) { publish(); }
-        @Override public void onPlaybackStateChanged(PlaybackState s) { publish(); front(); }
+        @Override public void onPlaybackStateChanged(PlaybackState s) { speakerCheck(); publish(); front(); }
         @Override public void onSessionDestroyed() { follow(null); publish(); }
     };
     private final MediaSessionManager.OnActiveSessionsChangedListener changed = list -> { find(list); front(); };
@@ -114,6 +115,9 @@ public final class MusicBridge extends NotificationListenerService {
         manager = getSystemService(MediaSessionManager.class);
         ComponentName me = new ComponentName(this, MusicBridge.class);
         manager.addOnActiveSessionsChangedListener(changed, me, main);
+        // What plays already when this starts is left alone.
+        for (MediaController c : manager.getActiveSessions(me))
+            if (SPOTIFY.equals(c.getPackageName()) && isPlaying(c)) speaker.playing(false, SystemClock.elapsedRealtime());
         find(manager.getActiveSessions(me));
         publish();
         session.setActive(true);
@@ -142,7 +146,7 @@ public final class MusicBridge extends NotificationListenerService {
         if (list == null || session == null) return;
         for (MediaController c : list) {
             if (!SPOTIFY.equals(c.getPackageName())) continue;
-            if (spotify == null || !spotify.getSessionToken().equals(c.getSessionToken())) { follow(c); publish(); }
+            if (spotify == null || !spotify.getSessionToken().equals(c.getSessionToken())) { follow(c); speakerCheck(); publish(); }
             return;
         }
     }
@@ -215,19 +219,61 @@ public final class MusicBridge extends NotificationListenerService {
                     .putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(action, KeyEvent.KEYCODE_MEDIA_PLAY)), null);
     }
 
-    private void volume() {
+    private static boolean isPlaying(MediaController c) {
+        PlaybackState s = c.getPlaybackState();
+        return s != null && s.getState() == PlaybackState.STATE_PLAYING;
+    }
+
+    /** Spotify on the phone's own speaker is paused until the user says yes. */
+    private void speakerCheck() {
+        PlaybackState s = spotify == null ? null : spotify.getPlaybackState();
+        if (s == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (s.getState() == PlaybackState.STATE_PAUSED || s.getState() == PlaybackState.STATE_STOPPED || s.getState() == PlaybackState.STATE_NONE) {
+            speaker.stopped(now);
+            return;
+        }
+        if (s.getState() != PlaybackState.STATE_PLAYING) return; // between two songs
         AudioManager audio = getSystemService(AudioManager.class);
+        boolean aloud = SpeakerAsk.on(this) && audio.getMode() == AudioManager.MODE_NORMAL && !fromWatch(audio) && !headset(audio)
+                && audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0
+                && (spotify.getPlaybackInfo() == null || spotify.getPlaybackInfo().getPlaybackType() != MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE);
+        if (speaker.playing(aloud, now)) {
+            spotify.getTransportControls().pause();
+            SpeakerAsk.ask(this);
+        } else if (!aloud) SpeakerAsk.close(this);
+    }
+
+    static void speakerAllowed() {
+        MusicBridge b = live;
+        if (b == null) return;
+        b.speaker.allow(SystemClock.elapsedRealtime());
+        goOn();
+    }
+
+    /** The music goes to the watch as call audio. */
+    private static boolean fromWatch(AudioManager audio) {
         AudioDeviceInfo to = audio.getCommunicationDevice();
-        if (to != null && to.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return; // it comes from the watch itself
+        return to != null && to.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO;
+    }
+
+    private static boolean headset(AudioManager audio) {
         boolean headset = false;
         for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
             int t = d.getType();
             boolean ears = t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
                     || t == AudioDeviceInfo.TYPE_USB_HEADSET || t == AudioDeviceInfo.TYPE_BLE_HEADSET
-                    || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP;
+                    || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == AudioDeviceInfo.TYPE_BLE_SPEAKER || t == AudioDeviceInfo.TYPE_USB_DEVICE;
             // The watch itself can show up as a Bluetooth speaker.
             if (ears && !d.getProductName().toString().contains("Watch")) headset = true;
         }
+        return headset;
+    }
+
+    private void volume() {
+        AudioManager audio = getSystemService(AudioManager.class);
+        if (fromWatch(audio)) return; // it comes from the watch itself
+        boolean headset = headset(audio);
         int half = (audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + 1) / 2;
         int now = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
         if (!headset) audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);

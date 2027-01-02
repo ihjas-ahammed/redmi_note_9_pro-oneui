@@ -115,6 +115,12 @@ final class KeyPanel {
         water.setOnClickListener(v -> { WaterAlarm.on(a, !WaterAlarm.on(a)); drops.run(); });
         a.keys.addView(water, a.below(16));
         a.keys.addView(a.caption("Every 2 hours from 8 am to 10 pm on the watch. Turn the crown for the glasses, hold it to save them in Miles."), a.below(5));
+        TextView speaker = a.button("", SURFACE, TEXT);
+        Runnable says = () -> speaker.setText(SpeakerAsk.on(a) ? "Ask before the speaker: ON" : "Ask before the speaker: OFF");
+        says.run();
+        speaker.setOnClickListener(v -> { SpeakerAsk.on(a, !SpeakerAsk.on(a)); says.run(); });
+        a.keys.addView(speaker, a.below(16));
+        a.keys.addView(a.caption("Spotify pauses and asks when it starts without headphones. A pause up to 2 minutes does not ask again."), a.below(5));
         a.keys.addView(a.label("Mappings", 18, TEXT, true), a.below(22));
         a.keys.addView(a.caption("Tap a row to assign an action. New button codes appear during testing. Avoid sensitive actions."), a.below(5));
         a.keys.addView(rows = a.column(), a.below(4));
